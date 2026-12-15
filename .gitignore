@@ -333,3 +333,6 @@ docker-compose.override.yml
 # screenshots/
 # exports/
 assets_for_notion
+
+# Learned runtime state is per-user and never published
+runtime/

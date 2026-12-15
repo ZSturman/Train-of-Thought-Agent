@@ -156,11 +156,11 @@
 ```bash
 cd /private/tmp/tot_phase5_validation_clean.3jO3aM
 printf '%s\n' \
-  'sense /Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT/media/core_images/phase05_house_scene.png' \
+  'sense ./media/core_images/phase05_house_scene.png' \
   'house' \
-  'sense /Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT/media/core_images/phase04_bedroom_scene.png' \
+  'sense ./media/core_images/phase04_bedroom_scene.png' \
   'bedroom' \
-  'sense /Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT/media/core_images/phase04_living_room_scene.png' \
+  'sense ./media/core_images/phase04_living_room_scene.png' \
   'living room' \
   'contain' \
   'house' \
@@ -168,13 +168,13 @@ printf '%s\n' \
   'contain' \
   'house' \
   'living room' \
-  'sense /Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT/media/core_images/phase04_bedroom_scene.png' \
+  'sense ./media/core_images/phase04_bedroom_scene.png' \
   'yes' \
-  'sense /Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT/media/core_images/phase04_living_room_scene.png' \
+  'sense ./media/core_images/phase04_living_room_scene.png' \
   'yes' \
   'inspect' \
   'quit' \
-  | env PYTHONPATH=/Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT python3 -m location_agent.cli --quiet
+  | env PYTHONPATH=. python3 -m location_agent.cli --quiet
 ```
 
 Observed output:
@@ -307,13 +307,13 @@ printf '%s\n' \
   'alias' \
   'Point one north' \
   'P1' \
-  'sense /Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT/media/core_images/phase04_break_room_scene.png' \
+  'sense ./media/core_images/phase04_break_room_scene.png' \
   'break room' \
-  'sense /Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT/media/core_images/phase04_break_room_scene.png' \
+  'sense ./media/core_images/phase04_break_room_scene.png' \
   'yes' \
   'inspect' \
   'quit' \
-  | env PYTHONPATH=/Users/zacharysturman/Downloads/PORTFOLIO/Technology/ToT python3 -m location_agent.cli --quiet
+  | env PYTHONPATH=. python3 -m location_agent.cli --quiet
 ```
 
 Observed output:
