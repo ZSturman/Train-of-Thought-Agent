@@ -1,17 +1,8 @@
 # Contributing
 
-The repository remote is:
+Bug reports, questions and small fixes are welcome. For a larger change, [open an issue](https://github.com/ZSturman/Train-of-Thought-Agent/issues) first so we can agree on the direction.
 
-```text
-https://github.com/ZSturman/Train-of-Thought-Agent.git
-```
-
-The project files currently use the public title "Tree-of-Thought Location Agent," while the repository URL uses "Train-of-Thought-Agent." TODO: confirm the preferred public name before broader publication.
-
-## Local Workflow
-
-1. Read [`../CURRENT_PHASE.md`](../CURRENT_PHASE.md) to understand the accepted current research phase and [`../CURRENT_RELEASE_PHASE.md`](../CURRENT_RELEASE_PHASE.md) for the active release-track phase.
-2. Set up the environment once:
+## Local workflow
 
 ```bash
 python3 -m venv .venv
@@ -20,18 +11,24 @@ pip install -e ".[dev]"
 pre-commit install
 ```
 
-3. Make a focused change.
-4. Run the full check suite:
+Before opening a pull request:
 
 ```bash
 ruff check .
 ruff format --check .
-mypy            # advisory until R2
+mypy
 pytest --cov=location_agent
 ```
 
-5. Update docs when behavior, commands, schema, media fixtures, or validation expectations change.
-6. Keep runtime behavior grounded in explicit user input or direct sensor input.
+If you changed the visual version, also run it in real browsers:
+
+```bash
+pip install -e ".[dev,browser]"
+playwright install chromium firefox webkit
+pytest tests/browser
+```
+
+If you changed the web service, update its description with `python scripts/write_openapi.py`. Commands and outputs in the README and the examples guide are checked by tests, so change them together with the code.
 
 ## Documentation Expectations
 
@@ -65,12 +62,14 @@ Committed media should stay small, deterministic, and registered.
 - Do not store assistant-generated claims as persisted truth.
 - Keep tests focused on behavior, migration, persistence, and validation invariants.
 
-## Pull Requests
+## Pull requests
 
-There is no detailed pull request template in the repository at this time. A useful PR should include:
+Say what changed, why, how you tested it, and what limitations remain.
 
-- What changed.
-- Why it changed.
-- How it was tested.
-- Any docs, media, or validation files updated.
-- Any TODOs or limitations that remain.
+## Releasing
+
+1. Update `__version__` in `src/location_agent/__init__.py` and `CHANGELOG.md`, and merge to `main` with every check green.
+2. Tag the merge commit `vX.Y.Z` and push the tag. GitHub Actions publishes it to PyPI.
+3. Create the GitHub release from the tag, and install the published version in a clean environment to check it.
+
+The public demo is rebuilt from `main` automatically.

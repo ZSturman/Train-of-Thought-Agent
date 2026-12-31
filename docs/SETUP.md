@@ -1,112 +1,71 @@
-# Setup and Local Use
+# Setup and commands
 
-This project is intentionally small at the dependency layer. The current implementation runs with Python and the standard library only.
+You can [try the agent in your browser](https://zsturman.github.io/Train-of-Thought-Agent/) without any of this.
 
-## Requirements
+## Install
 
-| Requirement | Notes |
+Pick one. All of them are free, and none needs an account.
+
+| If you… | Run | Then use |
+| --- | --- | --- |
+| want to try it once | `uvx tot-agent demo` | `uvx tot-agent …` |
+| want to keep it, with [uv](https://docs.astral.sh/uv/getting-started/installation/) | `uv tool install tot-agent` | `tot …` |
+| want to keep it, with [pipx](https://pipx.pypa.io/stable/installation/) | `pipx install tot-agent` | `tot …` |
+| are writing a Python program | `pip install tot-agent` in your virtual environment | `from location_agent import Agent` |
+
+It works on macOS, Windows and Linux with Python 3.10 or newer. uv downloads a suitable Python by itself; for pipx and pip you need [Python](https://www.python.org/downloads/) first.
+
+**Update:** `uv tool upgrade tot-agent` or `pipx upgrade tot-agent`. Memories from older versions are converted when you open them, and a dated copy of the old file is kept.
+
+**Remove:** `uv tool uninstall tot-agent` or `pipx uninstall tot-agent`. Your memory folder stays until you delete it.
+
+## Commands
+
+| Command | What it does |
 | --- | --- |
-| Python | Python 3.12+ preferred |
-| External packages | None discovered |
-| Package manifest | None discovered, no `pyproject.toml`, `setup.py`, or `requirements.txt` |
-| Environment variables | None required |
-| Deployment files | None discovered |
+| `tot demo` | A one-minute tour. Saves nothing. |
+| `tot ui` | Opens the visual version in your browser. Only your computer can reach it. |
+| `tot` | A conversation in the terminal. |
+| `tot --reset` | Forgets everything, keeps a dated backup, and exits. |
+| `tot --help` | Lists every option. |
 
-## Run the Agent
+Useful options: `--memory FOLDER` keeps the memory somewhere else, `--port 9000` changes the address of `tot ui`, `--no-browser` stops it from opening a window, and `--quiet` gives short, stable prompts for scripts.
 
-From the repository root:
+### In the conversation
 
-```bash
-python3 -m location_agent.cli
-```
-
-Quiet mode is useful for scripted examples and tests:
-
-```bash
-python3 -m location_agent.cli --quiet
-```
-
-Reset all learned memory and exit:
-
-```bash
-python3 -m location_agent.cli --reset
-```
-
-Show CLI help:
-
-```bash
-python3 -m location_agent.cli --help
-```
-
-## Run the Tests
-
-```bash
-python3 -B -m unittest discover -s tests -v
-```
-
-The current accepted Phase 8 state has 177 automated tests passing.
-
-## What Gets Written Locally
-
-The CLI writes runtime state relative to the current working directory:
-
-```text
-runtime/location_memory.json
-runtime/agent_events.jsonl
-```
-
-`location_memory.json` stores learned models, labels, relations, concepts, sensor bindings, evidence records, and observation bundles. `agent_events.jsonl` is append-only event history for sessions, observations, decisions, feedback, and mutations.
-
-## Isolate Runtime Memory
-
-If you run the CLI from the repository root, it uses the repository's `runtime/` directory. To try a clean session without touching that file, run from a temporary directory and set `PYTHONPATH` to the repository root:
-
-```bash
-mkdir -p /tmp/tot-run
-cd /tmp/tot-run
-PYTHONPATH=/path/to/ToT python3 -m location_agent.cli --quiet
-```
-
-That creates `/tmp/tot-run/runtime/` for the test session.
-
-## Basic Interactive Commands
-
-| Command | Use |
+| Type | To |
 | --- | --- |
-| `0.25` | Teach or query a scalar observation in the `0.0` to `1.0` range. |
-| `sense /absolute/path/to/file` | Learn or recognize a local media file through the sensor flow. |
-| `inspect` | Show learned labels, aliases, model stats, relations, and active context. |
-| `rename` | Rename an existing canonical label while preserving the old name as an alias. |
-| `alias` | Add another name for an existing label. |
-| `contain` | Teach an enclosing relation such as `house contains bedroom`. |
-| `overlap` | Teach two locations that can be active together. |
-| `context` | Show active context for a named location. |
-| `concept` | Create a typed concept node. |
-| `relate` | Link two concepts with a valid relation. |
-| `concepts` | Inspect concept nodes and relations. |
-| `reset` | Clear learned memory after confirmation. |
-| `quit` | End the session. |
+| `0.25` | show it a brightness from 0 (dark) to 1 (bright) |
+| `sense photo.jpg` | show it a file; it recognizes that exact file next time |
+| `why` | hear the reason for its last guess (`why 0.3` explains any value) |
+| `inspect` | see every place it knows |
+| `rename`, `alias`, `forget kitchen`, `reset` | fix what it remembers |
+| `contain`, `overlap`, `unlink`, `context` | say how places fit together |
+| `cancel` | go back from any question |
+| `help`, `quit` | see all commands, or leave |
 
-## Try the Included Media Fixtures
+## Where the memory is kept
 
-The repository includes small generated image fixtures in `media/core_images/`. Use absolute paths when running `sense`:
+The `tot` command uses the first of these that applies:
 
-```text
-sense /path/to/ToT/media/core_images/phase04_bedroom_scene.png
+1. the folder given with `--memory`
+2. the folder in the `TOT_HOME` environment variable
+3. a `runtime` folder in the current folder, if it already contains a memory (older versions put it there)
+4. `.tot-agent` in your home folder
+
+The folder holds two files. `location_memory.json` is what the agent knows. `agent_events.jsonl` is a diary with one line for everything that happened. Both can contain place names and file paths, so treat them as private. Deleting the folder makes the agent start over.
+
+In Python, `Agent()` uses `./runtime`; give `Agent(runtime_dir="…")` to choose.
+
+## Work on the code
+
+```bash
+git clone https://github.com/ZSturman/Train-of-Thought-Agent.git
+cd Train-of-Thought-Agent
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+pytest
 ```
 
-The first time the agent sees a file, it asks for a label. The next time it sees that same file, it can recognize the stored binding and ask for confirmation.
-
-## Configuration
-
-No external configuration is required. The confidence policy is stored in runtime memory and defaults to:
-
-| Setting | Default |
-| --- | --- |
-| `kind` | `distance` |
-| `tolerance` | `0.05` |
-| `guess_threshold` | `0.6` |
-| `normalization_decimals` | `6` |
-| `outlier_factor` | `3.0` |
-
-These values are part of the current runtime schema and should be changed through code and tests, not by hand-editing runtime files during normal use.
+[Contributing](CONTRIBUTING.md) explains the other checks.

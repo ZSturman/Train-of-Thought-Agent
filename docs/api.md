@@ -1,8 +1,80 @@
-# Public API & SemVer Policy
+# Python library and web service
 
-This document defines the **stable public surface** of the `location_agent` package. Anything documented here is governed by [Semantic Versioning](https://semver.org/) starting with `0.7.0rc1`.
+The first part covers using the agent from [Python](#python-library) and from [other programs over HTTP](#http-api). The rest defines which names are public and when they may change.
 
-## Public surface
+## Python library
+
+```python
+from location_agent import Agent
+
+agent = Agent(runtime_dir="my-agent")
+```
+
+`value` is always a number from 0 to 1. Anything else raises `ObservationError`.
+
+| Call | What it does |
+| --- | --- |
+| `learn_scalar(value, label)` | Teach a place, or add an example to one it knows (`.created` says which) |
+| `recognize_scalar(value)` | Guess. `.is_known`, `.label`, `.confidence`, `.location_id`, and `.context` (what the place is inside of) |
+| `confirm_scalar(value, location_id)` | "Yes, that's right" |
+| `correct_scalar(value, location_id, new_label)` | "No, it's `new_label`". Known and new places both work |
+| `correct_scalar(…, same_place=True)` | "Right place, wrong name": renames it |
+| `explain_scalar(value)` | The reason for a guess and every candidate. Changes nothing |
+| `rename`, `add_alias`, `forget` | Repair one place, by name |
+| `relate(first, second, "contains")`, `unrelate` | Say how places fit together (`"overlaps"` also works) |
+| `sense(path)`, `learn_sensor(bundle, label)` | Recognize and learn an exact file |
+| `inspect()` | Everything it knows, ready for `json.dumps` |
+| `reset()` | Forget everything. A dated backup is kept |
+
+- Wrap many changes in `with agent.batch():` to write the file once.
+- One `Agent` can be shared between threads. Several programs can read the same folder, and each picks up the others' changes, but let only one program write at a time.
+- `AsyncAgent` has the same methods for `await`.
+- A memory file that can't be read raises `MemoryFileError`, with the file in `.path`, and is left untouched.
+
+## HTTP API
+
+The same agent as a web service, for programs in any language:
+
+```bash
+pip install "tot-agent[api]"
+export TOT_API_KEY="choose-a-long-secret"
+uvicorn location_agent.api:app --port 8700
+```
+
+On Windows PowerShell, set the key with `$env:TOT_API_KEY = "choose-a-long-secret"`. In another terminal:
+
+```bash
+curl -X POST http://127.0.0.1:8700/learn \
+  -H "X-API-Key: choose-a-long-secret" -H "Content-Type: application/json" \
+  -d '{"value": 0.25, "label": "kitchen"}'
+
+curl -X POST http://127.0.0.1:8700/recognize \
+  -H "X-API-Key: choose-a-long-secret" -H "Content-Type: application/json" \
+  -d '{"value": 0.253}'
+```
+
+The second one answers with the place, for example:
+
+```json
+{"is_known": true, "label": "kitchen", "confidence": 0.97, "location_id": "loc-…", "context": []}
+```
+
+Every endpoint is listed at <http://127.0.0.1:8700/docs> while it runs, and in [`openapi.json`](openapi.json).
+
+| Setting | Meaning |
+| --- | --- |
+| `TOT_API_KEY` | Required. Clients send it in the `X-API-Key` header |
+| `TOT_RUNTIME_DIR` | Memory folder (default `./runtime`) |
+| `TOT_STORAGE_BACKEND` | `local` (default) or `firestore`, which needs `tot-agent[firestore]` |
+| `TOT_TENANT_ID`, `TOT_GCP_PROJECT` | Firestore only: default tenant and Google Cloud project |
+
+Before you put it on the internet: use HTTPS, keep the key on your own server and out of web pages and apps, and note that anyone with the key can name any tenant in the `X-Tenant-ID` header. With local storage, run a single worker process. The Firestore backend is tested against Google's emulator, not against the live service, so treat it as experimental.
+
+## Stability promise
+
+Anything listed under *Public surface* follows [Semantic Versioning](https://semver.org/).
+
+### Public surface
 
 The following names — and only these — are guaranteed by SemVer:
 
@@ -25,6 +97,8 @@ from location_agent import (
     SensorObservationError,
     LabelConflictError,
     LabelLookupError,
+    MemoryFileError,
+    AsyncAgent,
 )
 ```
 
@@ -51,7 +125,7 @@ Breaking changes will only ship in major releases (1.0 → 2.0) with a migration
 
 Pre-1.0 versions follow the convention that **minor** bumps may include breaking changes, but every break will be called out in `CHANGELOG.md`. Patch versions are always non-breaking.
 
-## Internal surface
+### Internal surface
 
 Anything imported from these locations is **not** part of the public API and may change in any release:
 
@@ -60,9 +134,9 @@ Anything imported from these locations is **not** part of the public API and may
 - Private attributes (leading underscore) on public classes.
 - Module layout: do not import `location_agent.agent`, `location_agent.memory`, etc., directly. Use `from location_agent import ...`.
 
-The `_internal/` package contains R3 work in progress (e.g. `FirestoreStore`) that is intentionally not yet stable.
+The `_internal/` package holds work that is not yet stable, such as `FirestoreStore`.
 
-## SessionController carve-out
+### SessionController carve-out
 
 `SessionController` is exported because the CLI in this repo depends on it, but it is the **interactive loop driver** and is *not* recommended for SDK consumers. Programmatic users should use `Agent`. We reserve the right to change `SessionController`'s constructor signature and method shape across minor versions; treat it as advisory.
 
@@ -73,9 +147,11 @@ The `_internal/` package contains R3 work in progress (e.g. `FirestoreStore`) th
 ```python
 from location_agent import Agent, MemoryStorage
 
+
 class MyStore:
     # implement the methods listed on MemoryStorage
     ...
+
 
 agent = Agent(store=MyStore())
 ```

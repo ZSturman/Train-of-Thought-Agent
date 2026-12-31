@@ -29,18 +29,17 @@ You can expect:
 
 In scope:
 
-- The `tot-agent` Python package and its CLI.
-- The hosted HTTP API service (once deployed in Release Phase R3).
-- The hosted web app (once deployed in Release Phase R4).
+- The `tot-agent` Python package: the `tot` command, the local visual version,
+  the Python library and the HTTP API. No hosted API is operated.
+- The public browser demo, which runs entirely in the visitor's browser.
 
 Out of scope (until explicitly added later):
 
 - Third-party `SensorAdapter` plugins distributed by other authors.
-- Local user runtime data (`runtime/` directory) — users are responsible for
+- The memory folder on a user's own computer — users are responsible for
   protecting this on their own machines.
 
 ## Versioning Promise
 
 Once v1.0.0 ships, the project follows semantic versioning. Public surfaces
-covered by the SemVer promise are documented in `docs/api.md` (added in
-Release Phase R2).
+covered by the SemVer promise are documented in `docs/api.md`.

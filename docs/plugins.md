@@ -20,6 +20,7 @@ Your adapter class must implement the `SensorAdapter` ABC:
 ```python
 from location_agent import SensorAdapter, ObservationBundle
 
+
 class AudioAdapter(SensorAdapter):
     @property
     def adapter_id(self) -> str:
@@ -29,8 +30,7 @@ class AudioAdapter(SensorAdapter):
     def modality(self) -> str:
         return "audio"
 
-    def observe(self, raw_input: str) -> ObservationBundle:
-        ...
+    def observe(self, raw_input: str) -> ObservationBundle: ...
 ```
 
 `load_adapters()` (called automatically by `Agent`) will:
@@ -53,6 +53,7 @@ The trust boundary is the Python environment. Mitigations:
 
   ```python
   from location_agent import Agent, ImageAdapter
+
   agent = Agent(adapters={"image": ImageAdapter()})
   ```
 

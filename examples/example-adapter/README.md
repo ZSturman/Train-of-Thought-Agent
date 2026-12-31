@@ -24,6 +24,7 @@ After installing in the same environment as `location_agent`, the `Agent` facade
 
 ```python
 from location_agent import Agent
+
 agent = Agent()
 print(agent.adapters)  # {'image': ..., 'echo': <example_adapter.EchoAdapter>}
 ```

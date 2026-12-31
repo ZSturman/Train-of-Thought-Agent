@@ -1,56 +1,50 @@
 # Troubleshooting
 
-Most issues in the current project come from input shape, working directory, or label and relation rules. This page collects the common ones.
+## Installing and starting
 
-## Common Issues
-
-| Symptom | Likely cause | What to do |
+| What you see | Why | What to do |
 | --- | --- | --- |
-| `invalid observation: enter a number between 0.0 and 1.0` | The scalar input was blank, non-numeric, or outside the supported range. | Enter a decimal such as `0.25`, or use a command such as `sense /path/to/file`. |
-| `sensor path not found` | The file path passed to `sense` does not exist from the current machine. | Use an absolute path, or confirm the file exists before running the command. |
-| `sensor path is not a file` | The path points to a directory. | Pass a specific file path from `media/core_images/` or another local file. |
-| `label "..." is already in use` | Canonical labels and aliases are globally unique in the current phase. | Choose a different label, or reuse the existing label if you mean the same location. |
-| `cycle rejected` | A `contain` command would create a containment loop. | Keep containment directional, such as `house contains bedroom`, and avoid making the child contain the parent. |
-| A learned place is missing | The CLI may have been run from a different working directory, which creates a different `runtime/` directory. | Check where you launched the command. The runtime path is relative to the current working directory. |
-| Tests cannot import `location_agent` from a temporary directory | The repository root is not on `PYTHONPATH`. | Run tests from the repository root, or set `PYTHONPATH=/path/to/ToT`. |
+| `uvx: command not found` | The terminal was open while uv was installed | Close it and open a new one |
+| `tot: command not found` | The folder with installed tools is not on your path | Run `uv tool update-shell` or `pipx ensurepath`, then open a new terminal |
+| `No matching distribution found for tot-agent` | Python is older than 3.10 | Use `uvx tot-agent`, which brings its own Python, or update Python |
+| `externally-managed-environment` | Your system protects its own Python | Use uv or pipx instead of `pip install` |
+| `No module named location_agent` in a copy of the repository | The package is not installed yet | Run `pip install -e .` in a virtual environment first |
 
-## Sensor Recognition Looks Too Exact
+## The visual version
 
-That is expected right now. The current sensor preview still recognizes files through a direct file fingerprint at the binding layer. Phase 8 routes the input through `ImageAdapter -> ObservationBundle -> learning`, but content-based image understanding is not complete yet.
+| What you see | What to do |
+| --- | --- |
+| No browser window opens | Copy the address that `tot ui` prints into your browser |
+| "Port 8765 is not available" | Nothing is wrong: another program uses it, and `tot ui` picked a free one |
+| "The agent has stopped" | Run `tot ui` again, then reload the page |
+| The online demo says it could not start | It needs an internet connection and a recent browser. Reload, or run `uvx tot-agent ui` |
+| The online demo forgot everything | It keeps its memory in the browser. Private windows and clearing site data remove it |
 
-If a copied or modified image does not match a previously learned image, teach it as a new input or wait for the later perception phases that add richer content features.
+## The memory file
 
-## Resetting Memory
+If the agent can't read its memory, it stops and leaves the file untouched.
 
-From inside a session:
+| Message | What to do |
+| --- | --- |
+| the memory file is damaged | `tot --reset` sets it aside under a dated name and starts fresh. Your data is still in that file |
+| this memory was saved by a newer version | Update: `uv tool upgrade tot-agent` or `pipx upgrade tot-agent` |
+| Permission denied | Choose a folder you can write to: `tot --memory my-agent` |
 
-```text
-reset
-```
+**It forgot everything:** the agent is probably using another folder. The first screen of `tot` shows which file it uses, and [setup](SETUP.md#where-the-memory-is-kept) explains how it chooses.
 
-From the command line:
+**To undo a reset:** find the newest `location_memory.backup-….json` in the memory folder and rename it to `location_memory.json`.
 
-```bash
-python3 -m location_agent.cli --reset
-```
+## Its guesses
 
-Reset clears learned models, labels, concepts, graph edges, sensor bindings, evidence records, and observation bundles from `location_memory.json`. The event log remains append-only.
+| What happens | Why |
+| --- | --- |
+| It confuses two rooms | They are about equally bright, and brightness is its only sense |
+| It doesn't know a room you taught it | The light is more than 0.05 away from every example. Teach it that brightness too |
+| It guesses one place for nearly everything | One example was far from the others, so the place covers everything in between. `forget` the place and teach it again |
+| It doesn't recognize an edited copy of a photo | `sense` recognizes only the exact same file. The visual version compares average brightness instead |
 
-## Tests
+`why` in the terminal, or the line under a guess in the visual version, gives the reason for each guess.
 
-Run the full suite from the repository root:
+## Still stuck?
 
-```bash
-python3 -B -m unittest discover -s tests -v
-```
-
-If tests fail after a documentation-only change, check whether runtime files were edited accidentally. The docs refresh should not change public APIs, schema behavior, tests, or CLI behavior.
-
-## When in Doubt
-
-Read these files in this order:
-
-1. [`../CURRENT_PHASE.md`](../CURRENT_PHASE.md)
-2. [`../VALIDATION.md`](../VALIDATION.md)
-3. [`TECHNICAL.md`](TECHNICAL.md)
-4. [`../DECISIONS.md`](../DECISIONS.md)
+[Open an issue](https://github.com/ZSturman/Train-of-Thought-Agent/issues) with the command you ran, what it printed, and the output of `tot --version`. Leave out place names or file paths you want to keep private.
