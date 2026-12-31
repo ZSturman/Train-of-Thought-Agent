@@ -31,7 +31,6 @@ from location_agent._internal.firestore_store import FirestoreStore
 from location_agent.models import NormalizedObservation
 from location_agent.storage import MemoryStorage
 
-
 # ---------------------------------------------------------------------------
 # Minimal Firestore document / client stubs
 # ---------------------------------------------------------------------------

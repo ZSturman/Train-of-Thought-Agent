@@ -3,6 +3,7 @@ from __future__ import annotations
 import abc
 import hashlib
 import math
+import re
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -51,6 +52,10 @@ class ObservationError(ValueError):
 
 class LabelNameError(ValueError):
     """Raised when a label name is empty after normalization."""
+
+
+class TenantIdError(ValueError):
+    """Raised when a hosted-storage tenant id contains characters that are not allowed."""
 
 
 class SensorObservationError(ValueError):
@@ -137,6 +142,25 @@ def infer_media_kind(path: Path) -> str:
     return "binary"
 
 
+def _find_dropped_path(raw_path: str) -> Path:
+    """Resolve a typed path, or one dragged into a terminal.
+
+    Terminals paste dropped files in quotes or with backslashes before spaces.
+    The path exactly as given wins whenever it exists.
+    """
+    exact = Path(raw_path).expanduser().resolve()
+    if exact.exists():
+        return exact
+    unquoted = raw_path
+    if len(raw_path) > 1 and raw_path[0] == raw_path[-1] and raw_path[0] in "\"'":
+        unquoted = raw_path[1:-1]
+    for candidate in (unquoted, re.sub(r"\\(.)", r"\1", unquoted)):
+        path = Path(candidate).expanduser().resolve()
+        if path.exists():
+            return path
+    return exact
+
+
 @dataclass(frozen=True)
 class NormalizedObservation:
     raw_input: str
@@ -180,16 +204,21 @@ class SensorObservation:
         if not normalized:
             raise SensorObservationError("sensor path cannot be empty")
 
-        path = Path(normalized).expanduser().resolve()
+        path = _find_dropped_path(normalized)
         if not path.exists():
             raise SensorObservationError(f"sensor path not found: {path}")
         if not path.is_file():
             raise SensorObservationError(f"sensor path is not a file: {path}")
 
         digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(65536), b""):
-                digest.update(chunk)
+        try:
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            raise SensorObservationError(
+                f"sensor path cannot be read: {path} ({exc.strerror})"
+            ) from exc
 
         stat = path.stat()
         return cls(
@@ -604,6 +633,23 @@ class LocationModel:
             observation_count=new_count,
             spread=new_spread,
             last_seen_at=utc_now_iso(),
+        )
+
+    def without_observation(self, value: float) -> LocationModel:
+        """Withdraw *value* as an example of this place, if it was one."""
+        kept = tuple(
+            example
+            for example in self.observation_values
+            if round(example - value, NORMALIZATION_DECIMALS) != 0
+        )
+        if len(kept) == len(self.observation_values):
+            return self
+        return replace(
+            self,
+            prototype=sum(kept) / len(kept) if kept else None,
+            observation_values=kept,
+            observation_count=len(kept),
+            spread=compute_spread(list(kept)) if kept else 0.0,
         )
 
     def with_last_seen(self) -> LocationModel:

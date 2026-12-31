@@ -16,6 +16,7 @@ EXPECTED_PUBLIC_NAMES = {
     "LabelNameError",
     "LearnResult",
     "LocalJSONStore",
+    "MemoryFileError",
     "MemoryStorage",
     "MemoryStore",
     "ObservationBundle",
