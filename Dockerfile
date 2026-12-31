@@ -9,7 +9,9 @@ COPY src/ src/
 RUN pip install --no-cache-dir ".[api]"
 
 # Run as a non-root user (security hardening).
-RUN useradd --create-home --uid 1000 appuser
+RUN useradd --create-home --uid 1000 appuser \
+    && mkdir /app/runtime \
+    && chown appuser /app/runtime
 USER appuser
 
 # Default storage is local JSON; override TOT_STORAGE_BACKEND=firestore to

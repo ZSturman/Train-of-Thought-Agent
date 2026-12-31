@@ -120,7 +120,7 @@ jobs:
       - run: docker build --tag tot-agent .
       - name: Teach and ask over HTTP
         run: |
-          docker run --detach --publish 8700:8080 --env TOT_API_KEY=test tot-agent
+          docker run --detach --publish 8700:8080 --env TOT_API_KEY=test --volume tot-memory:/app/runtime tot-agent
           sleep 5
           curl --fail --silent -X POST http://127.0.0.1:8700/learn \
             -H "X-API-Key: test" -H "Content-Type: application/json" \
@@ -143,4 +143,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: pip-audit
-        run: pip-audit --strict --progress-spinner off
+        # This package itself is left out: its next version is not on PyPI yet.
+        run: |
+          pip freeze --exclude-editable > /tmp/installed.txt
+          pip-audit --strict --progress-spinner off --disable-pip --no-deps --requirement /tmp/installed.txt

@@ -34,6 +34,7 @@ A release for people who have never seen the project: something to look at, plai
 - Saving from several threads at once could fail. This made the web service answer most simultaneous `/learn` requests with an error.
 - `sense` accepts paths with spaces, quotes and backslashes, as terminals insert them when you drag in a file.
 - The web service answers an invalid tenant name with status 400 instead of 500, and no longer writes the events of all Firestore tenants to one local file.
+- The container image could not save anything, because its user was not allowed to create the memory folder.
 - Setup instructions that failed in a fresh copy of the repository.
 
 ### Not included

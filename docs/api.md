@@ -68,6 +68,13 @@ Every endpoint is listed at <http://127.0.0.1:8700/docs> while it runs, and in [
 | `TOT_STORAGE_BACKEND` | `local` (default) or `firestore`, which needs `tot-agent[firestore]` |
 | `TOT_TENANT_ID`, `TOT_GCP_PROJECT` | Firestore only: default tenant and Google Cloud project |
 
+The repository also has a `Dockerfile` for the same service:
+
+```bash
+docker build --tag tot-agent .
+docker run --publish 8700:8080 --env TOT_API_KEY="choose-a-long-secret" --volume tot-memory:/app/runtime tot-agent
+```
+
 Before you put it on the internet: use HTTPS, keep the key on your own server and out of web pages and apps, and note that anyone with the key can name any tenant in the `X-Tenant-ID` header. With local storage, run a single worker process. The Firestore backend is tested against Google's emulator, not against the live service, so treat it as experimental.
 
 ## Stability promise

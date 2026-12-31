@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -375,7 +376,8 @@ class TerminalCorrectionTests(unittest.TestCase):
     def test_dragged_file_paths_are_understood(self) -> None:
         photo = self.runtime / "my room.png"
         photo.write_bytes(b"pixels")
-        escaped = str(photo).replace(" ", "\\ ")
+        # macOS and Linux terminals escape spaces; Windows terminals add quotes.
+        escaped = f'"{photo}"' if os.name == "nt" else str(photo).replace(" ", "\\ ")
         text = self._run(f"sense {escaped}", "den", f"sense '{photo}'", "yes", "quit")
         self.assertIn("I'll recognize this exact file, not other pictures.", text)
         self.assertIn("I think this is den (100% sure).", text)
