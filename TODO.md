@@ -23,6 +23,7 @@ This is what lets the agent use more than overall brightness. The specification 
 - The Firestore storage for the web service has run against Google's emulator (by hand, not in CI), never against the live service.
 - The Dockerfile and `deploy/cloudrun.yaml` are samples. No hosted web service is operated.
 - Only one program at a time should write to a memory folder.
+- The dependency audit makes one exception, for a Pillow advisory without a fix (GHSA-rr9w-vmjp-9cg9). It doesn't affect this project. Remove the exception when Pillow is fixed.
 - One far-away example stretches a place over everything in between. The page warns about it, but the model can't represent two separate ranges.
 
 ---

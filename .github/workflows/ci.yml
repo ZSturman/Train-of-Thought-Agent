@@ -144,6 +144,10 @@ jobs:
           pip install -e ".[dev]"
       - name: pip-audit
         # This package itself is left out: its next version is not on PyPI yet.
+        # GHSA-rr9w-vmjp-9cg9 is a crash in Pillow's ImageMath division, without a fixed
+        # release as of 2026-12-31. Only example 3 uses Pillow, and never ImageMath.
+        # Remove the exception once Pillow has a fix.
         run: |
           pip freeze --exclude-editable > /tmp/installed.txt
-          pip-audit --strict --progress-spinner off --disable-pip --no-deps --requirement /tmp/installed.txt
+          pip-audit --strict --progress-spinner off --disable-pip --no-deps \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9 --requirement /tmp/installed.txt
