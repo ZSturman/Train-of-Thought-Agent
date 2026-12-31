@@ -43,9 +43,9 @@ shows a one-minute tour, and
 uvx tot-agent ui
 ```
 
-opens the visual version in your browser. It runs on your computer only and works offline once downloaded. Press Ctrl+C in the terminal to stop it.
+opens the visual version in your browser. It runs on your computer only. Press Ctrl+C in the terminal to stop it.
 
-To install it for good, use `uv tool install tot-agent` or `pipx install tot-agent`. You then have the shorter command `tot`: `tot demo`, `tot ui`, or just `tot` to talk to it in the terminal. The [setup guide](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/SETUP.md) covers other ways to install, updating, removing it, and where the memory is kept.
+To install it for good, use `uv tool install tot-agent` or `pipx install tot-agent`. You then have the shorter command `tot`: `tot demo`, `tot ui`, or just `tot` to talk to it in the terminal. An installed copy also works without an internet connection. The [setup guide](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/SETUP.md) covers other ways to install, updating, removing it, and where the memory is kept.
 
 ## A first conversation
 
