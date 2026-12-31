@@ -336,3 +336,10 @@ assets_for_notion
 
 # Learned runtime state is per-user and never published
 runtime/
+
+# Credentials and generated output
+credentials.*
+service-account*.json
+service_account*.json
+secrets/
+/build/
