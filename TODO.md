@@ -1,57 +1,36 @@
 # TODO
 
-The active phases on each track. When a phase completes, its checklist is moved into `CHANGELOG.md` under a dated heading and replaced here with the next phase's items.
+What is done, what is next, and what is deliberately left for later. Finished work moves to [`CHANGELOG.md`](CHANGELOG.md).
 
-## Active Research Phase: Phase 9 — Region Descriptors & Primitive Feature Extraction
+## Next on the release track: R5, onboarding and accessibility
 
-(Pending — kicks off when you give the move-on instruction for the research track. Spec lives in `PROJECT_ROADMAP.md` under "Phase 9".)
+Version 0.8.0 covered the first part: the visual version, the tour, plain wording, a guide with tested examples, and automated accessibility checks.
 
-## Active Release Phase: R3 — HTTP API & Hosted Storage
+- [ ] Watch at least three people who have never seen the project use it, and fix what confuses them. All testing so far was done by its developers and by automated tests.
+- [ ] Try the page with a real screen reader (VoiceOver and NVDA). So far only automated rules (axe) and keyboard tests have run.
+- [ ] Upload a saved memory into the browser demo. Download already works.
 
-**Goal:** Expose the SDK over HTTP and add a hosted memory backend (Firestore) so the upcoming web app (R4) can run against a remote instance.
+## Next on the research track: Phase 9, region descriptors and primitive features
 
-### Tasks
+This is what lets the agent use more than overall brightness. The specification is in [`PROJECT_ROADMAP.md`](PROJECT_ROADMAP.md) under "Phase 9".
 
-- [ ] Define minimal REST surface (FastAPI) on top of `Agent`
-  - [ ] `POST /learn` (scalar + sensor variants)
-  - [ ] `POST /recognize` (scalar + sensor variants)
-  - [ ] `POST /confirm`, `POST /correct`
-  - [ ] `GET /inspect`, `POST /reset`
-  - [ ] OpenAPI spec checked into the repo
-- [ ] Concrete `FirestoreStore` implementing `MemoryStorage` (replaces the R2 stub in `_internal/firestore_store.py`); migrate to top-level public path once stable
-- [ ] Auth + multi-tenant scoping
-  - [ ] Decide on auth model (API key vs. OIDC); document in `docs/api.md`
-  - [ ] Per-tenant memory namespacing in storage layer
-- [ ] Async surface on `Agent` (or async wrapper class) for the API workers
-- [ ] Deployment artifacts: Dockerfile, container CI build, sample Cloud Run / Fly.io manifest
-- [ ] `tests/test_http_api.py` end-to-end against an in-memory store
-- [ ] `tests/test_firestore_store.py` against the Firestore emulator
-- [ ] Promote `tot-agent` to PyPI (non-rc) once R3 ships
+- [ ] Choose the first primitive features, such as color and edges, and how a place is matched on more than one number
+- [ ] Recognize a new photo of the same place, not only the same file
+- [ ] Measure it on real photos, and publish the results including the failures
 
-### Dependencies / Blockers
+## Known gaps
 
-- R2 complete (✅).
-- Decision: async-first `Agent` vs. sync `Agent` + thin async wrapper. Recommendation: thin async wrapper to keep the SDK usable from synchronous notebooks.
-
-### Acceptance Criteria
-
-- `curl` against the running service drives teach → recognize → inspect.
-- A web client can authenticate and read/write its own memory namespace.
-- Firestore store passes the same Protocol contract tests as `LocalJSONStore`.
-- Coverage ≥ 80%; mypy clean; CI matrix green.
-
-### Risks / Open Questions
-
-- Schema-evolution story for hosted memory (cannot rely on file-based migrations).
-- Cost / quota model for Firestore reads when `inspect` returns the full memory.
-- Whether to support both Firestore and SQLite/Postgres backends from day one.
+- The Firestore storage for the web service has run against Google's emulator (by hand, not in CI), never against the live service.
+- The Dockerfile and `deploy/cloudrun.yaml` are samples. No hosted web service is operated.
+- Only one program at a time should write to a memory folder.
+- One far-away example stretches a place over everything in between. The page warns about it, but the model can't represent two separate ranges.
 
 ---
 
 ## Deferred Improvements (Research Track)
 
 - Add richer inspection tooling for rename history details
-- Consider richer span models for non-convex locations instead of relying only on inclusive min/max bounds
+- Consider richer span models for non-convex locations instead of relying only on inclusive min/max bounds (see Known gaps)
 - Consider indexed nearest-neighbor lookup when model counts grow
 - Consider richer sensor fingerprints for near-duplicate media rather than exact file matches only
 - Consider replacing abstract generated fixtures with richer captured scenes once later phases need stronger realism

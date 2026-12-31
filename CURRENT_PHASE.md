@@ -12,27 +12,27 @@
 
 ### Prerequisites
 
-- Python 3.12+ preferred
+- Python 3.10 or newer, with the package installed as described in [`docs/SETUP.md`](docs/SETUP.md)
 - Writable local project directory
 - No external dependencies
 
 ### Quick Start
 
 ```bash
-cd /path/to/ToT
-python3 -m location_agent.cli
+cd Train-of-Thought-Agent
+tot
 ```
 
 Quiet mode:
 
 ```bash
-python3 -m location_agent.cli --quiet
+tot --quiet
 ```
 
 Reset and exit:
 
 ```bash
-python3 -m location_agent.cli --reset
+tot --reset
 ```
 
 ### Phase 8 Focus
@@ -76,7 +76,7 @@ goodbye
 ### Running Tests
 
 ```bash
-python3 -B -m unittest discover -s tests -v
+pytest
 ```
 
 ### What to Check After Running
