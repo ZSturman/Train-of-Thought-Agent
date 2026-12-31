@@ -307,3 +307,35 @@
 - Rationale: Only one sensor modality (image files) exists. Dynamic adapter registries, plugin discovery, or runtime selection add complexity without current value. A single `self._image_adapter` attribute in `SessionController` is sufficient.
 - Alternatives considered: Adapter registry keyed by modality, auto-detection from file extension, user-selectable adapter
 - Consequences: Adding a second adapter in a later phase requires minimal wiring — create the adapter instance and add a selection branch in the sensor handler.
+
+## Release 0.8.0 - 2026-12-31
+
+### Decision: A correction moves the observation and leaves the guessed place alone
+
+- Rationale: "No, this is the pantry" most often means the agent guessed the wrong place. Renaming the guessed place destroyed what it knew about that place, and naming an already known place was refused. A correction now files the observation under the named place. If the name is new, the terminal and the page ask whether it is a different place or a better name.
+- Alternatives considered: Keeping rename as the default, always creating a new place, guessing the user's meaning from distance
+- Consequences: Behavior differs from 0.7.0, so it is listed as breaking. `same_place=True` keeps the rename. If the wrong place held the exact same value as an example, it is withdrawn there, because otherwise both places would claim it and the correction could be ignored.
+
+### Decision: Distance decides the guess, confirmations only raise confidence
+
+- Rationale: Confirmations could lift a farther place above a closer one, so an often confirmed place kept winning after being corrected.
+- Alternatives considered: Capping the boost, penalizing wrong guesses
+- Consequences: Ranking is by distance, then nearest example, then narrower range.
+
+### Decision: Replace the planned hosted web app (R4) with a static page
+
+- Rationale: The Next.js, Firebase and Cloud Run prototype needed paid hosting, an account and a secret on a server, and its proxy trusted an unsigned tenant cookie. Visitors need none of that to try the agent. One static page now has two backends: a standard-library server for `tot ui`, and this package running in the browser through Pyodide for the public demo.
+- Alternatives considered: Finishing and paying for the hosted app, a demo rewritten in JavaScript, a video
+- Consequences: No hosting cost, no user data on a server, and the demo runs the same Python code as the package. Memory doesn't sync between devices. The first visit downloads about 6 MB.
+
+### Decision: Keep the command's memory in the home folder
+
+- Rationale: The memory used to depend on the folder the command was started from, so the agent seemed to forget everything.
+- Alternatives considered: Operating system specific data folders, asking on first use
+- Consequences: `~/.tot-agent` is the default. An existing `./runtime` memory still wins, so nobody loses one. `Agent()` in Python keeps using `./runtime`.
+
+### Decision: Use the name "Train of Thought Agent"
+
+- Rationale: The README said "Tree-of-Thought", which is also the name of an unrelated prompting method. The repository and the web service already said "Train of Thought".
+- Alternatives considered: Keeping both names
+- Consequences: Documents use the new name. Older records keep the old one.

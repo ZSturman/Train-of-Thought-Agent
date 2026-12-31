@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.8.0 (2026-12-31)
+
+A release for people who have never seen the project: something to look at, plain words, and corrections that work.
+
+### New
+
+- **A visual version.** `tot ui` opens a page on your own computer. The same page is [online](https://zsturman.github.io/Train-of-Thought-Agent/), running this package inside the browser, with no account and no server.
+- **`tot demo`**, a one-minute tour that saves nothing.
+- **Reasons for guesses:** `why` in the terminal, `Agent.explain_scalar()` in Python.
+- **Repairs:** `forget` one place and `unlink` two places. In Python: `rename`, `add_alias`, `relate`, `unrelate` and `forget`.
+- `help`, and `cancel` at every question. `quit` and Ctrl+C now always leave cleanly.
+- Three examples with sample data and tested outputs, a rewritten guide, and documentation for the HTTP API.
+- `uvx tot-agent` works: the command is also installed as `tot-agent`.
+- `Agent.batch()` saves many changes at once, and `RecognitionResult.context` names the places around a recognized place.
+- Tested on Python 3.13 and 3.14.
+
+### Changed in ways that can affect you
+
+- **Correcting a guess no longer renames the guessed place.** "No, it's the pantry" used to turn the kitchen into the pantry. Now the brightness is filed under the pantry and the kitchen stays. For the old behavior, answer `rename` when asked, or pass `same_place=True` to `correct_scalar()` or `/correct`.
+- With `--quiet`, correcting a guess to a new name asks one more question: `new place or rename?[new/rename]: `. Scripts that feed answers to `tot` need to provide it.
+- `Agent.learn_scalar()` and `POST /learn` with a name the agent already knows add an example. They used to fail with `LabelConflictError` or status 409.
+- **The `tot` command keeps its memory in `.tot-agent` in your home folder**, not in whichever folder you happen to be in. An existing `./runtime` memory is still used when you run it from there. `Agent()` in Python is unchanged.
+- The closest place always wins. A place that was confirmed often could win over a closer one.
+- Custom `MemoryStorage` classes need the new methods listed in `location_agent/storage.py`.
+
+### Fixed
+
+- Correcting a guess to a place it already knew was refused with "label already in use", without a way out.
+- A damaged memory file crashed the program, and so did `--reset`. Now the file is explained, left untouched, and can be set aside.
+- Memory saved by a newer version was silently rewritten, losing data. Now it is refused.
+- Converting an older memory, or resetting, keeps a dated backup.
+- Saving from several threads at once could fail. This made the web service answer most simultaneous `/learn` requests with an error.
+- `sense` accepts paths with spaces, quotes and backslashes, as terminals insert them when you drag in a file.
+- The web service answers an invalid tenant name with status 400 instead of 500, and no longer writes the events of all Firestore tenants to one local file.
+- The container image could not save anything, because its user was not allowed to create the memory folder.
+- Setup instructions that failed in a fresh copy of the repository.
+
+### Not included
+
+- The Next.js and Firebase web app planned as release phase R4 was not released. The browser demo replaces it at no cost. See [`DECISIONS.md`](DECISIONS.md).
+
+## Release Phase R3 - HTTP API & Hosted Storage (Completed 2026-05-04)
+
+- Production PyPI smoke test passed 2026-05-04: `pip install tot-agent==0.7.0` in a clean venv; `tot --version` prints `tot-agent 0.7.0`; `python3 -c "from location_agent import Agent, __version__; print(__version__)"` returns `0.7.0`.
+- Implemented FastAPI REST surface in `src/location_agent/api.py`: `POST /learn`, `POST /recognize`, `POST /confirm`, `POST /correct`, `GET /inspect`, `POST /reset` — all backed by the public `Agent` facade via a thread-safe singleton with `dependency_overrides` support for testing.
+- Auth via `X-API-Key` header using `secrets.compare_digest` (timing-safe); returns 401 when key missing/wrong, 503 when server not configured.
+- Multi-tenant storage backend selection via `TOT_STORAGE_BACKEND` env var (`local` default, `firestore` for hosted path); `TOT_TENANT_ID` scopes Firestore data.
+- Promoted `FirestoreStore` from stub to full implementation in `src/location_agent/_internal/firestore_store.py`: tenant isolation via `tenants/{tenant_id}/memory/state`, optional `_client` injection for tests, lazy `google-cloud-firestore` import with friendly `ImportError`.
+- Added `tests/test_http_api.py`: full `TestClient` coverage of auth, all endpoints, edge cases, and the end-to-end teach → recognize → inspect smoke sequence.
+- Added `tests/test_firestore_store.py`: in-memory mock tests for full `MemoryStorage` Protocol contract; emulator integration tests gated on `FIRESTORE_EMULATOR_HOST`.
+- Added `[api]` extra (`fastapi>=0.110`, `uvicorn[standard]>=0.27`, `httpx>=0.27`) and `[firestore]` extra (`google-cloud-firestore>=2.16`) to `pyproject.toml`.
+- Added `deploy/cloudrun.yaml`: Cloud Run `serving.knative.dev/v1` manifest with gen2, 0–10 instances, 512Mi/1CPU, secrets-backed `TOT_API_KEY`/`TOT_TENANT_ID`.
+- Generated and checked in `docs/openapi.json` from the live FastAPI app.
+- Fixed two mypy strict errors: `memory.py` `json.loads` return typed via `cast(dict[str, Any], …)`; `firestore_store.py` stale `# type: ignore[import-not-found]` removed.
+- Verified: 229 tests pass (2 skipped — Firestore emulator not running); coverage = 80.18%; `mypy --strict src/` clean across 14 source files; CI matrix green.
+
 ## Release Phase R2 - Core SDK Extraction & Public API (Completed 2026-04-30)
 
 - TestPyPI smoke test passed 2026-05-03: `pip install tot-agent==0.7.0rc1` from TestPyPI succeeded in a clean venv; `tot --help` and `python -c "from location_agent import Agent, __version__; print(__version__)"` both returned correctly. Package name reserved; R3 now active.

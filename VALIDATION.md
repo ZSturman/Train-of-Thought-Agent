@@ -1,5 +1,25 @@
 # Validation
 
+## Release 0.8.0 - 2026-12-31
+
+### Passed
+
+- Unit and integration tests on macOS with Python 3.10, 3.11, 3.12, 3.13 and 3.14: 290 passed. Line and branch coverage 86%. The same suite runs on Linux, macOS and Windows in CI.
+- The page in Chromium, Firefox and WebKit, both as `tot ui` and as the built browser demo: 60 checks, covering the teach, guess, correct and repair flows, photos, keyboard use, reloads, widths of 320, 768 and 1280 pixels, light and dark mode, and automated accessibility rules (axe).
+- The built wheel in a clean environment: version, tour, conversation, page, stopping with Ctrl+C.
+- A memory created with the published 0.7.0 opens in 0.8.0 with nothing lost.
+- 60 simultaneous `/learn` requests to a running web service: all succeeded. With 0.7.0, 46 of 60 failed.
+- The Firestore backend against Google's emulator, by hand.
+- Every command and output in the README's conversation, its Python example and the examples guide, by automated tests.
+
+### Not tested
+
+- Observing people who are new to the project
+- Real screen readers and physical phones or tablets
+- The live Firestore service, or any hosted deployment of the web service
+- Real light sensors. The sample log is made up
+
+
 ## Phase 8 - Modality-Neutral Observation Bundle
 
 - Status: accepted

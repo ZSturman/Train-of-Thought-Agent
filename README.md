@@ -1,162 +1,135 @@
-# Tree-of-Thought Location Agent
+# Train of Thought Agent
 
-A small learning agent that remembers places through observation, correction, and inspection.
+Teach a small agent to recognize places. It guesses, you correct it, and you can look inside everything it remembers.
 
-The project starts with a simple idea: if an agent is going to build useful memory, it should be able to learn from direct experience, accept correction, preserve where its knowledge came from, and show what it thinks it knows. Right now that learning is anchored in locations. You can teach it a numeric observation, connect a media file to a place, rename labels, add aliases, and describe how places relate to each other.
+**[Try it in your browser](https://zsturman.github.io/Train-of-Thought-Agent/)**. There is nothing to install and no account, and what you teach it stays in your browser.
 
-It is not trying to be a finished vision model yet. The current version is a careful scaffold for one, with each sensor input normalized into an `ObservationBundle` before it reaches learning and memory.
+![The agent guesses that a dim room is the hallway, says how sure it is and why, and shows its memory as a row of examples from dark to bright](https://raw.githubusercontent.com/ZSturman/Train-of-Thought-Agent/main/docs/images/page.png)
 
-| Status | Detail |
-| --- | --- |
-| Current phase | Phase 8, Modality-Neutral Observation Bundle |
-| Last validated state | 177 automated tests passing |
-| Next phase | Phase 9, Region Descriptors and Primitive Feature Extraction |
-| Runtime style | Local interactive CLI |
-| Dependencies | Python standard library only |
+## What it does
 
-## Preview
+The agent has one sense: how bright a place is, as a number from 0 (dark) to 1 (bright).
 
-The agent runs in a terminal. You can give it a value, ask it to sense a local media file, correct its guesses, and inspect what it has learned.
+1. **You teach it.** "0.25 is the kitchen."
+2. **It guesses.** Show it 0.26 and it says kitchen, how sure it is, and why.
+3. **You correct it.** Say "no, that's the hallway" and it files that brightness under the hallway. The kitchen keeps its name and its other examples.
+4. **You check its memory.** Every place, example and correction is visible, and you can rename or remove any of it.
 
-```text
-agent online
-observation[0.0-1.0|quit]: sense /path/to/bedroom.png
-sensor: new image
-label: bedroom
-observation[0.0-1.0|quit]: sense /path/to/bedroom.png
-sensor: recognized image
-guess: bedroom (confidence=1.00)
-correct?[1/0]: 1
-observation[0.0-1.0|quit]: quit
-goodbye
-```
+There is no neural network and no connection to an AI service. The same lessons always give the same answers.
 
-Behind that short exchange, the project stores a label node, a location model, sensor evidence, and an event log. If the same place later gets renamed or connected to a larger context such as a house, the old label and the enclosing context remain inspectable instead of disappearing.
+## What you can use it for
 
-## What This Project Does
+- **See how learning from correction works.** It is small enough to understand completely, which makes it useful in a class or for your own curiosity.
+- **Give names to sensor readings.** Any single reading scaled to 0–1 works: a light sensor that tells "lamp on" from "daylight", for example. [Example 2](https://github.com/ZSturman/Train-of-Thought-Agent/tree/main/examples#2-a-light-sensor-log) does this with a sensor log.
+- **Build on a memory you can inspect.** Developers can use it as a Python library or a web service.
 
-The agent learns location memory from two kinds of input:
+## What it can't do
 
-- A grayscale-style value between `0.0` and `1.0`, which gives the agent a small controlled observation space.
-- A local media file passed through `sense /path/to/file`, which currently uses an image adapter and stores a normalized observation bundle.
+- It does not understand pictures. A photo becomes one number, its average brightness. In the terminal, `sense photo.jpg` recognizes only that exact file.
+- It can't tell apart two places that are equally bright.
+- It is an early research project, not a navigation or security product. The names and formats may still change before version 1.0.
 
-When the agent recognizes something, it asks for confirmation. When it is wrong, you can correct it. When a label needs to change, you can rename it while keeping the old name as an alias. When one place contains or overlaps another, you can teach that relationship and later ask the agent to show the active context.
+## Run it on your computer
 
-The important part is not that the first observation space is simple. The important part is that the memory is persistent, correctable, and visible.
-
-## Why It Exists
-
-This project explores how a memory system can grow from grounded, inspectable pieces instead of starting as a sealed model that already claims to know the world.
-
-The long-range direction is a synthetic memory-and-attention engine. Location learning is the entry point because it gives the system something concrete to anchor on: a place, a label, a correction, a relationship, and a record of evidence. Later phases expand that into region attention, primitive percepts, experience frames, memory units, replay, resurfacing, and reconsolidation.
-
-One rule carries through the project: persisted memory should come from explicit user input or direct sensor input. The language model may help structure the interaction, but it is not treated as the source of truth.
-
-## Who It Is For
-
-This repository may be useful if you are interested in:
-
-- Learning systems that accept correction instead of treating the first answer as final.
-- Memory that can be inspected, renamed, and repaired.
-- Small agent architectures that grow in visible phases.
-- Sensor and perception work that starts with a stable input contract before adding richer recognition.
-- A local Python project that can be read without installing a framework.
-
-For a non-technical reader, the project is easiest to understand as a working notebook for agent memory. For a technical reader, it is a compact Python implementation with tests, schema migrations, media fixtures, and roadmap documents.
-
-## Key Features
-
-| Feature | What it means in practice |
-| --- | --- |
-| Persistent memory | Learned locations, labels, aliases, relations, sensor bindings, and observation bundles are stored under `runtime/`. |
-| Correctable guesses | The agent asks whether a guess is right, then reinforces or corrects memory based on the answer. |
-| Label history | Renames preserve the previous canonical name as an alias, so older vocabulary still resolves. |
-| Nested context | `contain` can teach relationships such as `house contains bedroom`. |
-| Overlapping context | `overlap` can record places that can be active together without forcing one parent-child shape. |
-| Concept scaffold | `concept`, `relate`, and `concepts` let the project begin separating named ideas from locations. |
-| Sensor preview | `sense /path/to/file` routes local media through an adapter and stores a bundle-backed sensor binding. |
-| Inspectable state | `inspect`, `context`, persisted JSON, and JSONL event logs make the learned state visible. |
-
-## Visual Walkthrough
-
-The current visuals are small generated fixtures used by tests and sensor examples. They are not polished screenshots, and that is intentional for now. They keep the project deterministic and easy to run offline while the perception layer is still being built.
-
-| House context | Bedroom | Living room | Unknown scene |
-| --- | --- | --- | --- |
-| <img alt="Generated house fixture" src="media/core_images/phase05_house_scene.png" width="160"> | <img alt="Generated bedroom fixture" src="media/core_images/phase04_bedroom_scene.png" width="160"> | <img alt="Generated living room fixture" src="media/core_images/phase04_living_room_scene.png" width="160"> | <img alt="Generated unknown fixture" src="media/core_images/phase04_unknown_scene.png" width="160"> |
-
-These files are registered in [`media/catalog.json`](media/catalog.json), explained in [`media/README.md`](media/README.md), and staged through scenario files in [`media/scenarios/`](media/scenarios/). Notes for future screenshots, GIFs, or demo videos live in [`docs/assets/README.md`](docs/assets/README.md).
-
-## What Can I Do With This?
-
-You can run the agent locally, teach it a few places, correct it, and inspect how its memory changes. A simple session might look like this:
-
-1. Teach `0.25` as `kitchen`.
-2. Enter `0.253` and confirm that it is still `kitchen`.
-3. Rename `kitchen` to a better label if needed.
-4. Teach `house`, `bedroom`, and `living room` from the included media fixtures.
-5. Use `contain` to say that `house` contains `bedroom` and `living room`.
-6. Use `inspect` or `context` to see what the agent now believes.
-
-The current sensor recognition is still a temporary exact-file preview at the binding layer. Phase 8 changes the interface around it, so media now enters as an `ObservationBundle`, but content-based visual understanding is still planned work.
-
-## Quick Start
-
-Requirements: Python 3.12+ is preferred. No external packages are required.
+You need a terminal and [uv](https://docs.astral.sh/uv/getting-started/installation/), a free tool that also takes care of Python. Then:
 
 ```bash
-# Run the interactive agent
-python3 -m location_agent.cli
-
-# Run in quiet mode for scripting or tests
-python3 -m location_agent.cli --quiet
-
-# Clear learned memory and exit
-python3 -m location_agent.cli --reset
-
-# Run the automated test suite
-python3 -B -m unittest discover -s tests -v
+uvx tot-agent demo
 ```
 
-During an interactive session, use `sense /absolute/path/to/file` to route a local media file through the sensor flow.
+shows a one-minute tour, and
 
-For fuller setup notes, memory isolation tips, and command examples, see [`docs/SETUP.md`](docs/SETUP.md).
+```bash
+uvx tot-agent ui
+```
 
-## SDK Quickstart
+opens the visual version in your browser. It runs on your computer only and works offline once downloaded. Press Ctrl+C in the terminal to stop it.
 
-`location_agent` also ships as a programmatic SDK. The `Agent` facade is the recommended entry point for embedding the learning loop in another application:
+To install it for good, use `uv tool install tot-agent` or `pipx install tot-agent`. You then have the shorter command `tot`: `tot demo`, `tot ui`, or just `tot` to talk to it in the terminal. The [setup guide](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/SETUP.md) covers other ways to install, updating, removing it, and where the memory is kept.
+
+## A first conversation
+
+This is `tot` in the terminal. You type what follows each colon.
+
+```text
+Brightness (0 to 1), or a command: 0.25
+I don't know this place yet.
+What is this place called? kitchen
+Learned: 0.25 is kitchen. Try a nearby number to see me guess.
+
+Brightness (0 to 1), or a command: 0.32
+I don't know this place yet.
+What is this place called? hallway
+Learned: 0.32 is hallway. Try a nearby number to see me guess.
+
+Brightness (0 to 1), or a command: 0.28
+I think this is kitchen (70% sure).
+Is that right? (yes/no): no
+Thanks for telling me. Where are we, then?
+What is this place called? hallway
+Got it: 0.28 is hallway, not kitchen. I still know kitchen.
+
+Brightness (0 to 1), or a command: why
+For 0.28 I compared every place I know. I only accept a match within 0.05; closer means more sure.
+  hallway: 0 away (closest example 0.28), 100% sure
+  kitchen: 0.03 away (closest example 0.25), 70% sure
+```
+
+Type `help` for everything else it can do and `quit` to leave. It remembers what you taught it for next time.
+
+## Use it from Python
+
+```bash
+pip install tot-agent
+```
 
 ```python
 from location_agent import Agent
 
-agent = Agent()                             # writes to ./runtime/
+agent = Agent(runtime_dir="my-agent")  # the memory is a file in this folder
 agent.learn_scalar(0.25, "kitchen")
-result = agent.recognize_scalar(0.253)
-print(result.is_known, result.label, result.confidence)
-# True kitchen 0.94
 
-snapshot = agent.inspect()                  # JSON-serializable
+guess = agent.recognize_scalar(0.253)
+print(guess.label, guess.confidence)
+print(agent.explain_scalar(0.253)["reason"])
 ```
 
-Public names are listed in [`docs/api.md`](docs/api.md) and follow SemVer. Sensor adapters can be added via Python entry points — see [`docs/plugins.md`](docs/plugins.md).
+```text
+kitchen 0.97
+0.253 is 0.003 away from kitchen (closest example 0.25); I accept matches within 0.05.
+```
 
-## Technical Notes
+The library needs Python 3.10 or newer and has no other dependencies.
 
-The README keeps the technical surface brief so the project remains readable from the outside. These supporting files hold the deeper details:
+## Examples
 
-| Topic | Where to read more |
+| Example | What it shows |
 | --- | --- |
-| Setup, local runs, reset behavior, commands | [`docs/SETUP.md`](docs/SETUP.md) |
-| Architecture, schema v7, data flow, project structure | [`docs/TECHNICAL.md`](docs/TECHNICAL.md) |
-| Common errors and likely fixes | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) |
-| Contribution workflow | [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) |
-| Media fixture and demo capture notes | [`docs/assets/README.md`](docs/assets/README.md) |
-| Current phase validation | [`CURRENT_PHASE.md`](CURRENT_PHASE.md) and [`VALIDATION.md`](VALIDATION.md) |
-| Long-range roadmap | [`PROJECT_ROADMAP.md`](PROJECT_ROADMAP.md) and [`MEDIA_PLAN.md`](MEDIA_PLAN.md) |
+| [1. A first memory](https://github.com/ZSturman/Train-of-Thought-Agent/tree/main/examples#1-a-first-memory) | Teach, guess, correct and explain in a few lines |
+| [2. A light-sensor log](https://github.com/ZSturman/Train-of-Thought-Agent/tree/main/examples#2-a-light-sensor-log) | Learn rooms from a CSV file and measure how often it is right |
+| [3. A photo tool](https://github.com/ZSturman/Train-of-Thought-Agent/tree/main/examples#3-a-photo-tool-with-a-lasting-memory) | A small program with its own sense and a memory that lasts |
 
-## Contributing
+Each comes with the exact output to expect.
 
-The repository remote is [`https://github.com/ZSturman/Train-of-Thought-Agent.git`](https://github.com/ZSturman/Train-of-Thought-Agent.git).
+## If something goes wrong
 
-Before changing behavior, run the test suite and check the current phase notes. The project is intentionally phase-driven, so documentation, media scenarios, and validation notes matter alongside code changes. See [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) for the local workflow.
+| What you see | What to do |
+| --- | --- |
+| `uvx: command not found` | Close and reopen the terminal after installing uv. |
+| `tot: command not found` | Run `pipx ensurepath` (or `uv tool update-shell`) and reopen the terminal. |
+| It says it can't use the memory file | It has changed nothing. `tot --reset` sets the file aside and starts fresh. |
+| It forgot everything | It may be using another folder. The first screen of `tot` shows which one. |
 
+More in [troubleshooting](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/TROUBLESHOOTING.md). If you are still stuck, [open an issue](https://github.com/ZSturman/Train-of-Thought-Agent/issues).
+
+## Going deeper
+
+- [Setup and commands](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/SETUP.md)
+- [How it works inside](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/TECHNICAL.md)
+- [Python library and web service](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/api.md), and [writing a sensor plugin](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/plugins.md)
+- [What changed](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/CHANGELOG.md), [what is next](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/TODO.md) and the [long-range research plan](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/PROJECT_ROADMAP.md)
+- [Contributing](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/CONTRIBUTING.md) and [reporting a security problem](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/SECURITY.md)
+
+The long-range aim is an agent whose memory grows from what people and sensors tell it, and stays open to inspection and repair. Recognizing places by brightness is the first step.
+
+Free and open source under the [Apache 2.0 license](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/LICENSE).

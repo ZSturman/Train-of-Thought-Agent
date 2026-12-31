@@ -12,12 +12,17 @@ Quickstart::
     agent = Agent()
     agent.learn_scalar(0.25, "kitchen")
     result = agent.recognize_scalar(0.253)
-    print(result.label, result.confidence)
+    print(result.label, round(result.confidence, 2))  # kitchen 0.97
 """
 
 from location_agent.agent import Agent, AsyncAgent, LearnResult, RecognitionResult
 from location_agent.logging import EventLogger
-from location_agent.memory import LabelConflictError, LabelLookupError, MemoryStore
+from location_agent.memory import (
+    LabelConflictError,
+    LabelLookupError,
+    MemoryFileError,
+    MemoryStore,
+)
 from location_agent.models import (
     ImageAdapter,
     LabelNameError,
@@ -44,6 +49,7 @@ __all__ = [
     "LabelNameError",
     "LearnResult",
     "LocalJSONStore",
+    "MemoryFileError",
     "MemoryStorage",
     "MemoryStore",
     "ObservationBundle",
@@ -56,4 +62,4 @@ __all__ = [
     "__version__",
     "load_adapters",
 ]
-__version__ = "0.7.0"
+__version__ = "0.8.0"

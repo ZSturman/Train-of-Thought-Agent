@@ -1,40 +1,46 @@
 # Technical Notes
 
-This file keeps the deeper implementation details out of the main README while still giving maintainers a place to orient quickly.
+How the agent works inside, for people who want to change it or build on it.
 
-## Current State
+## At a glance
 
 | Area | Current value |
 | --- | --- |
-| Project phase | Phase 8, Modality-Neutral Observation Bundle |
-| Runtime schema | `7` |
-| Test runner | `python3 -B -m unittest discover -s tests -v` |
-| Last validated suite | 177 tests passing |
-| Dependencies | Python standard library only |
-| External services | None discovered |
-| Environment variables | None required |
-| Deployment config | None discovered |
+| Package | `tot-agent`, imported as `location_agent`, Python 3.10+ |
+| Dependencies | None for the library, terminal and visual version. The web service adds FastAPI |
+| Memory format | JSON, schema version 7 |
+| Research phase | Phase 8, Modality-Neutral Observation Bundle |
 
-## Runtime Flow
+## How it decides
 
-A scalar observation follows this path:
+For a brightness `v`, every place with at least one example gets a distance: 0 if `v` is inside the place's range (its lowest to highest example), otherwise the gap to the nearer end.
+
+- **Confidence** falls in a straight line from 100% at distance 0 to 50% at the tolerance, 0.05. Beyond that it is 0. Each confirmed guess of a place adds 5 points, up to 40.
+- **The closest place wins.** If two are equally close, the one with the nearest single example wins, then the one with the narrower range. Confirmations never let a farther place win, so they cannot override a correction.
+- **The answer** is a firm guess from 60% confidence, an unsure guess below that, and "I don't know" at 0.
+
+`Agent.explain_scalar()` returns these numbers for any value.
+
+**Corrections** move the value to the right place. If the wrongly guessed place had that exact value as an example, it is withdrawn there. Nothing else about that place changes. Every teaching, confirmation and correction is kept as an evidence record.
+
+## The three front ends
 
 ```text
-user input -> NormalizedObservation -> MemoryStore.find_nearest()
-           -> user confirmation or correction -> persisted memory and event log
+tot          session.py ──────────────┐
+tot ui       ui/server.py ─┐          ├─ memory.py ─ location_memory.json
+browser demo (Pyodide) ────┴ ui/service.py ─ agent.py ┘
+HTTP API     api.py ───────────────────────── agent.py
 ```
 
-A sensor file follows this path:
+The visual version is one static page (`ui/static`). With `tot ui` it talks to a small server from the standard library that listens on `127.0.0.1` only, checks the `Host` header, and requires a custom header that other websites can't send. In the [public demo](https://zsturman.github.io/Train-of-Thought-Agent/) the same page loads this Python package into the browser with [Pyodide](https://pyodide.org) and keeps the memory in the browser's storage, so there is no server to run or trust. `scripts/build_demo.py` builds it.
+
+## Files given to `sense`
 
 ```text
-sense /path/to/file -> ImageAdapter.observe()
-                    -> ObservationBundle
-                    -> SensorObservation compatibility layer
-                    -> MemoryStore.bind_sensor_bundle()
-                    -> persisted bundle, binding, evidence, and event log
+sense photo.jpg -> ImageAdapter.observe() -> ObservationBundle -> MemoryStore.bind_sensor_bundle()
 ```
 
-The sensor path still uses direct file fingerprints for recognition at the binding layer. Phase 8 makes the input boundary bundle-based so later perception work can add regions, primitive features, and richer adapters without changing every downstream memory path.
+Recognition uses the file's SHA-256 fingerprint, so only the exact same file matches. The `ObservationBundle` around it is the shared input shape that later phases will fill with image regions and features.
 
 ## ObservationBundle
 
@@ -58,51 +64,30 @@ The sensor path still uses direct file fingerprints for recognition at the bindi
 
 The current concrete adapter is `ImageAdapter`, which wraps local file input into this shape. Additional adapters are planned in later phases.
 
-## Persistence Model
+## The memory file
 
-Runtime state is stored under `runtime/` by default.
+`location_memory.json` contains `location_models`, `label_nodes`, `concept_nodes`, `graph_edges`, `sensor_bindings`, `evidence_records`, `observation_bundles` and `confidence_policy`. The format is described in [`schemas/runtime_memory.v7.schema.json`](../schemas/runtime_memory.v7.schema.json). `agent_events.jsonl` next to it is an append-only diary.
 
-| File | Role |
-| --- | --- |
-| `runtime/location_memory.json` | Main mutable memory store. |
-| `runtime/agent_events.jsonl` | Append-only event log. |
+- Each save writes a temporary file and then swaps it in, so a crash can't leave half a file.
+- Opening a file changes nothing unless it needs converting from an older schema. Then, and before a reset, a dated backup is written first.
+- A damaged file, or one from a newer version, is refused and left untouched.
 
-The schema v7 memory store contains:
-
-- `location_models`
-- `label_nodes`
-- `concept_nodes`
-- `graph_edges`
-- `sensor_bindings`
-- `evidence_records`
-- `observation_bundles`
-- `confidence_policy`
-
-Migrations are chained inside `MemoryStore._load_or_initialize()`, so older runtime files are upgraded as they load.
-
-## Project Structure
+## Project structure
 
 ```text
-location_agent/
-  cli.py       CLI entry point and argument parsing
-  session.py   Interactive control loop and command handling
-  memory.py    Persistent store, migrations, lookup, and mutations
-  models.py    Dataclasses, validation helpers, sensor and bundle contracts
-  logging.py   JSONL event logging
-
-tests/
-  test_bundle.py
-  test_confidence.py
-  test_media.py
-  test_memory.py
-  test_models_phase3.py
-  test_session.py
-  test_stress.py
-
-media/
-  catalog.json
-  core_images/
-  scenarios/
+src/location_agent/
+  agent.py     the public Agent and AsyncAgent
+  memory.py    storage, migrations, matching and every change to memory
+  models.py    data classes, validation, sensor adapters
+  session.py   the terminal conversation
+  cli.py       the tot command
+  demo.py      tot demo
+  ui/          the visual version
+  api.py       the web service
+examples/      runnable examples with their expected output
+tests/         unit and integration tests; tests/browser drives real browsers
+media/         small generated pictures used by tests and examples
+scripts/       building the public demo
 ```
 
 The root continuity documents are part of the project record:
@@ -118,18 +103,14 @@ The root continuity documents are part of the project record:
 | `MEDIA_PLAN.md` | Cross-phase media ladder and fixture rules. |
 | `TODO.md` | Pending work and deferred improvements. |
 
-## Important Constraints
+## Constraints
 
-- Persisted memory should come only from explicit user input or direct sensor input.
-- The LLM may help communicate, parse, or normalize, but it is not treated as a source of stored truth.
-- Runtime persistence is currently single-writer JSON and JSONL.
-- Nearest-neighbor scalar lookup currently scans stored models linearly.
-- Phase 9 is expected to populate region descriptors and primitive features more meaningfully.
+- What is remembered comes only from people and sensors, never from text a language model generated.
+- One program should write to a memory folder at a time. Within a program, `Agent` is safe to share between threads.
+- Matching compares a value with every place, which is fast for thousands of places but not meant for millions.
 
-## Useful References
+## More
 
-- Current phase: [`../CURRENT_PHASE.md`](../CURRENT_PHASE.md)
-- Validation history: [`../VALIDATION.md`](../VALIDATION.md)
-- Long-range roadmap: [`../PROJECT_ROADMAP.md`](../PROJECT_ROADMAP.md)
-- Media plan: [`../MEDIA_PLAN.md`](../MEDIA_PLAN.md)
-- Media fixtures: [`../media/README.md`](../media/README.md)
+- [Python library and web service](api.md)
+- [Design decisions](../DECISIONS.md), [validation history](../VALIDATION.md) and [research roadmap](../PROJECT_ROADMAP.md)
+- [Media plan](../MEDIA_PLAN.md) and [media fixtures](../media/README.md)

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tot-agent"
-description = "Tree-of-Thought Location Agent — an inspectable, correctable memory engine that learns places through observation and correction."
+description = "Train of Thought Agent: teach a small agent to recognize places, correct it when it is wrong, and inspect everything it remembers."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
@@ -21,6 +21,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dynamic = ["version"]
@@ -38,6 +40,11 @@ dev = [
     "jsonschema>=4.21",
     "httpx>=0.27",
     "fastapi>=0.110",
+    "pillow>=10",
+]
+browser = [
+    "playwright>=1.45",
+    "axe-core-python>=0.1",
 ]
 api = [
     "fastapi>=0.110",
@@ -50,12 +57,14 @@ firestore = [
 
 [project.scripts]
 tot = "location_agent.cli:main"
+tot-agent = "location_agent.cli:main"
 
 [project.entry-points."tot.adapters"]
 image = "location_agent.models:ImageAdapter"
 
 [project.urls]
-Homepage = "https://github.com/ZSturman/Train-of-Thought-Agent"
+Homepage = "https://zsturman.github.io/Train-of-Thought-Agent/"
+Documentation = "https://github.com/ZSturman/Train-of-Thought-Agent#readme"
 Repository = "https://github.com/ZSturman/Train-of-Thought-Agent"
 Issues = "https://github.com/ZSturman/Train-of-Thought-Agent/issues"
 Changelog = "https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/CHANGELOG.md"
@@ -68,19 +77,10 @@ packages = ["src/location_agent"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "src/location_agent",
-    "README.md",
-    "LICENSE",
-    "CHANGELOG.md",
-    "pyproject.toml",
-]
-exclude = [
-    "ARTICLE",
-    "assets_for_notion",
-    "runtime",
-    "media/scenarios",
-    "tests",
-    "docs",
+    "/src/location_agent",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
 ]
 
 # ----------------------------------------------------------------------------
@@ -138,6 +138,9 @@ ignore = [
     "RUF059",  # unpacked-but-unused — common in test helpers
 ]
 
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Security"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]
 
@@ -155,6 +158,10 @@ warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 ignore_missing_imports = false
+
+[[tool.mypy.overrides]]
+module = "google.cloud.*"
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "location_agent.*"

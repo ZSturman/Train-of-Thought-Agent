@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Train of Thought Agent</title>
+<meta name="description" content="Teach a small agent to recognize places by how bright they are, correct it when it is wrong, and see everything it remembers.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#look">Skip to the agent</a>
+<header class="top">
+  <p class="brand"><img src="icon.svg" alt="" width="24" height="24"> Train of Thought Agent <span id="version"></span></p>
+  <nav aria-label="Project links">
+    <a href="#how">How it works</a>
+    <a href="https://github.com/ZSturman/Train-of-Thought-Agent">Source code</a>
+  </nav>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Teach it where you are</h1>
+    <p>This small agent has one sense: how bright a place is. Show it a brightness, tell it where that was, and it starts to recognize places. When it guesses wrong, correct it. Everything it remembers is on this page.</p>
+  </section>
+
+  <p id="status" class="status" role="status"></p>
+
+  <div class="stage">
+    <section id="look" class="card look" aria-labelledby="look-title">
+      <h2 id="look-title">Show it a place</h2>
+      <figure class="view" aria-hidden="true">
+        <svg viewBox="0 0 320 168" preserveAspectRatio="xMidYMid slice">
+          <rect width="320" height="168" fill="#d9cfbd"/>
+          <rect y="126" width="320" height="42" fill="#a98b66"/>
+          <rect x="34" y="26" width="74" height="60" rx="2" fill="#f7f3ea"/>
+          <rect x="39" y="31" width="64" height="50" fill="#a9d3ee"/>
+          <path d="M71 31v50M39 56h64" stroke="#f7f3ea" stroke-width="4"/>
+          <rect x="232" y="34" width="52" height="92" fill="#8b6748"/>
+          <circle cx="274" cy="82" r="3" fill="#e8d9b0"/>
+          <path d="M126 108h84v6h-84zM132 114h5v26h-5zM199 114h5v26h-5z" fill="#6f4f36"/>
+          <path d="M160 108l4-22h8l4 22z" fill="#c4553b"/>
+          <path d="M166 86c-10-10-6-24 2-28 8 4 12 18 2 28z" fill="#5f8f56"/>
+        </svg>
+        <img id="photo" alt="" hidden>
+        <span id="shade"></span>
+      </figure>
+      <div class="slider">
+        <label for="brightness">Brightness</label>
+        <output id="reading" for="brightness"></output>
+        <input id="brightness" type="range" min="0" max="1" step="0.01" value="0.25">
+      </div>
+      <button id="ask" class="primary" type="button">Where is this?</button>
+      <fieldset class="samples">
+        <legend>Or walk into a room</legend>
+        <div id="samples"></div>
+        <p class="hint">Each visit is slightly brighter or darker, as real rooms are.</p>
+      </fieldset>
+      <p class="photo-row"><label class="link" for="photo-file">Use a photo</label><input id="photo-file" class="visually-hidden" type="file" accept="image/*"> <span class="hint" id="photo-hint">It stays on this device; only its average brightness is used.</span></p>
+    </section>
+
+    <section class="card agent" aria-labelledby="agent-title">
+      <h2 id="agent-title">What the agent says</h2>
+      <div id="reply" aria-live="polite"></div>
+    </section>
+
+    <section class="card memory" aria-labelledby="memory-title">
+      <div class="memory-head">
+        <h2 id="memory-title">What it remembers</h2>
+        <div class="memory-actions">
+          <button id="download" class="quiet" type="button">Download</button>
+          <button id="reset" class="quiet" type="button">Forget everything</button>
+        </div>
+      </div>
+      <div id="memory"></div>
+      <p class="hint" id="saved-in"></p>
+    </section>
+  </div>
+
+  <section id="how" class="how" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <div class="columns">
+      <div>
+        <h3>Learning</h3>
+        <p>Each time you name a place, the agent stores that brightness as an example. The examples for a place form a range: teach 0.25 and 0.30 as the kitchen, and 0.27 is the kitchen too.</p>
+      </div>
+      <div>
+        <h3>Guessing</h3>
+        <p>For a new brightness it finds the closest place. An exact match is 100% sure, falling to 50% at <span class="tolerance">0.05</span> away. Beyond that it says it does not know. Confirming a guess makes it more sure of that place.</p>
+      </div>
+      <div>
+        <h3>Being corrected</h3>
+        <p>Say no, and the brightness is filed under the right place instead. The wrongly guessed place keeps its name and everything else you taught it.</p>
+      </div>
+    </div>
+    <div>
+    <h3>What it is not</h3>
+    <p>It does not understand pictures: a photo becomes one number. Two equally bright rooms look the same to it. It is a small research project about memory you can inspect and repair, not a finished product for finding your way.</p>
+    </div>
+    <div id="install" hidden>
+      <h3>Run it on your own computer</h3>
+      <p>With <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> installed, one command opens this page with a memory saved in a file you own:</p>
+      <pre><code>uvx tot-agent ui</code></pre>
+      <p>There is also a terminal version, a Python library and an HTTP API. <a href="https://github.com/ZSturman/Train-of-Thought-Agent#readme">Read the guide</a>.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <form method="dialog" id="dialog-form">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-text"></p>
+    <div id="dialog-field">
+      <label id="dialog-label" for="dialog-input"></label>
+      <input id="dialog-input" type="text" maxlength="80" autocomplete="off" list="places">
+    </div>
+    <p id="dialog-error" class="error" role="alert"></p>
+    <div class="row">
+      <button id="dialog-ok" class="primary" type="submit"></button>
+      <button id="dialog-cancel" type="button">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="places"></datalist>
+<noscript><p class="status">This page needs JavaScript. The terminal version does not: run <code>uvx tot-agent demo</code>.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

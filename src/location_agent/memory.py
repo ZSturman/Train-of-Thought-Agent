@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import uuid
-from dataclasses import replace
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +15,7 @@ from location_agent.models import (
     DEFAULT_GUESS_THRESHOLD,
     DEFAULT_OUTLIER_FACTOR,
     DEFAULT_TOLERANCE,
+    NORMALIZATION_DECIMALS,
     SCHEMA_VERSION,
     VALID_CONCEPT_KINDS,
     ConceptNode,
@@ -42,16 +48,68 @@ class LabelLookupError(ValueError):
     """Raised when a canonical label or alias cannot be resolved."""
 
 
+class MemoryFileError(ValueError):
+    """Raised when a memory file cannot be read, understood, or saved.
+
+    The file on disk is never modified before this is raised.
+    """
+
+    def __init__(self, path: Path, reason: str):
+        self.path = path
+        self.reason = reason
+        super().__init__(f"{reason} ({path})")
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One learned place, measured against an observation."""
+
+    model: LocationModel
+    distance: float
+    nearest_example: float
+    confidence: float
+
+
+def _backup_path(path: Path) -> Path:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    candidate = path.with_name(f"{path.stem}.backup-{stamp}{path.suffix}")
+    suffix = 2
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem}.backup-{stamp}-{suffix}{path.suffix}")
+        suffix += 1
+    return candidate
+
+
+def set_aside_memory_file(path: Path | str) -> Path | None:
+    """Move a memory file out of the way, keeping its contents. Returns the new path."""
+    source = Path(path)
+    if not source.exists():
+        return None
+    target = _backup_path(source)
+    source.replace(target)
+    return target
+
+
 class MemoryStore:
     """Persistent memory store backed by a single JSON file.
 
     The stable location identity is the ``location_id``. Labels, concepts,
     graph edges, and sensor bindings hang off that location identity.
+
+    A store is not thread-safe on its own; ``Agent`` serializes access to it.
     """
 
     def __init__(self, path: Path | str):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._batch_depth = 0
+        self._batch_dirty = False
+        self._file_state: tuple[int, int, int] | None = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise MemoryFileError(
+                self.path.parent, f"cannot create the memory folder: {exc.strerror}"
+            ) from exc
         self._data = self._load_or_initialize()
 
     # -- public properties -----------------------------------------------
@@ -78,27 +136,49 @@ class MemoryStore:
 
     # -- query -----------------------------------------------------------
 
+    def rank_candidates(self, observation: NormalizedObservation) -> list[Candidate]:
+        """Every place with a brightness example, best match first.
+
+        The closest place wins. When an observation falls inside more than one
+        learned span, the place with the closest individual example wins, then the
+        narrower span. Confirmations raise confidence but never let a farther
+        place outrank a closer one, so they cannot override a correction.
+        """
+        ranked: list[tuple[tuple[float, float, float], Candidate]] = []
+        for raw_model in self._data["location_models"].values():
+            model = LocationModel.from_dict(raw_model)
+            lower, upper = model.observation_bounds()
+            if lower is None or upper is None:
+                continue
+            distance = model.distance_to_value(observation.value)
+            examples = model.observation_values or (lower,)
+            nearest = min(examples, key=lambda example: abs(example - observation.value))
+            candidate = Candidate(
+                model=model,
+                distance=distance,
+                nearest_example=nearest,
+                confidence=reinforced_confidence(
+                    distance_to_confidence(distance, self.tolerance), model.correct_count
+                ),
+            )
+            key = (
+                round(distance, NORMALIZATION_DECIMALS),
+                round(abs(nearest - observation.value), NORMALIZATION_DECIMALS),
+                upper - lower,
+            )
+            ranked.append((key, candidate))
+        ranked.sort(key=lambda item: item[0])
+        return [candidate for _, candidate in ranked]
+
     def find_nearest(
         self,
         observation: NormalizedObservation,
     ) -> tuple[LocationModel | None, float]:
-        """Find the nearest scalar-backed location model by distance to its learned span."""
-        best_model: LocationModel | None = None
-        best_confidence = 0.0
-        tolerance = self.tolerance
-
-        for raw_model in self._data["location_models"].values():
-            model = LocationModel.from_dict(raw_model)
-            if model.prototype is None:
-                continue
-            distance = model.distance_to_value(observation.value)
-            base_confidence = distance_to_confidence(distance, tolerance)
-            confidence = reinforced_confidence(base_confidence, model.correct_count)
-            if confidence > best_confidence:
-                best_confidence = confidence
-                best_model = model
-
-        return best_model, best_confidence
+        """The best-matching place within tolerance, and how confident the match is."""
+        ranked = self.rank_candidates(observation)
+        if not ranked or ranked[0].confidence <= 0.0:
+            return None, 0.0
+        return ranked[0].model, ranked[0].confidence
 
     def find_near_collision(
         self,
@@ -258,10 +338,34 @@ class MemoryStore:
     # -- reset -----------------------------------------------------------
 
     def reset_memory(self) -> int:
+        """Forget everything. The previous memory is kept next to it as a dated backup."""
         count = len(self._data.get("location_models", {}))
+        if count or self._data.get("concept_nodes"):
+            self._backup_file()
         self._data = self._empty_payload()
         self._save()
         return count
+
+    # -- bulk changes and sharing the file with other programs -----------
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Save once at the end of the block instead of after every change."""
+        self._batch_depth += 1
+        try:
+            yield
+        finally:
+            self._batch_depth -= 1
+            if self._batch_depth == 0 and self._batch_dirty:
+                self._batch_dirty = False
+                self._save()
+
+    def reload_if_changed(self) -> bool:
+        """Pick up changes another program saved to the same file."""
+        if self._batch_depth or self._read_file_state() == self._file_state:
+            return False
+        self._data = self._load_or_initialize()
+        return True
 
     # -- mutations -------------------------------------------------------
 
@@ -274,6 +378,25 @@ class MemoryStore:
         label_provenance_source: str = "user",
         label_provenance_detail: str = "manual_label",
     ) -> tuple[None, LocationModel]:
+        model = self._new_location(
+            label,
+            location_provenance_source=location_provenance_source,
+            location_provenance_detail=location_provenance_detail,
+            label_provenance_source=label_provenance_source,
+            label_provenance_detail=label_provenance_detail,
+        )
+        self._save()
+        return None, model
+
+    def _new_location(
+        self,
+        label: str,
+        *,
+        location_provenance_source: str,
+        location_provenance_detail: str,
+        label_provenance_source: str,
+        label_provenance_detail: str,
+    ) -> LocationModel:
         canonical_name = self._ensure_name_available(label)
         timestamp = utc_now_iso()
         label_node = LabelNode(
@@ -301,15 +424,14 @@ class MemoryStore:
             channel="label_created",
             value_text=canonical_name,
         )
-        self._save()
-        return None, model
+        return model
 
     def learn_location(
         self,
         observation: NormalizedObservation,
         label: str,
     ) -> tuple[None, LocationModel]:
-        _, model = self.create_location(
+        model = self._new_location(
             label,
             location_provenance_source="user",
             location_provenance_detail="scalar_observation",
@@ -393,12 +515,92 @@ class MemoryStore:
         self._save()
         return model, updated
 
+    def reassign_observation(
+        self,
+        observation: NormalizedObservation,
+        label: str,
+        guessed_model: LocationModel,
+    ) -> tuple[dict[str, Any], bool]:
+        """The guess was wrong: file *observation* under *label* instead.
+
+        *label* may be a place that is already known or a new one. The wrongly
+        guessed place keeps its name and its other examples, but if this exact
+        value was one of them it is withdrawn: otherwise both places would claim
+        it and the correction could be ignored. Returns the place that now holds
+        the observation and whether it was created.
+        """
+        normalized = normalize_label_name(label)
+        resolved = self.lookup_by_label_name(normalized)
+        if resolved is not None and resolved[0].location_id == guessed_model.location_id:
+            _, confirmed = self.record_correct_guess(observation, matched_model=guessed_model)
+            return self.snapshot_location(confirmed), False
+        with self.batch():
+            self._store_location_model(
+                replace(
+                    guessed_model.without_observation(observation.value),
+                    guess_count=guessed_model.guess_count + 1,
+                    incorrect_count=guessed_model.incorrect_count + 1,
+                )
+            )
+            self._append_evidence(
+                owner_node_id=guessed_model.location_id,
+                owner_node_type="location",
+                source_kind="user",
+                channel="guess_rejected",
+                value_text=normalized,
+                observation_value=observation.value,
+            )
+            if resolved is None:
+                _, target = self.learn_location(observation, normalized)
+            else:
+                _, target = self.reinforce_named_location(observation, normalized)
+        return self.snapshot_location(target), resolved is None
+
+    def forget_location(self, name: str) -> dict[str, Any]:
+        """Remove one place and everything recorded about it. Returns its last snapshot."""
+        model, label = self._require_named_location(name)
+        snapshot = self.snapshot_location(model)
+        removed = {model.location_id, label.label_id}
+        edges = self._data["graph_edges"]
+        for edge_id, edge in list(edges.items()):
+            if removed & {edge["source_node_id"], edge["target_node_id"]}:
+                removed.add(edge_id)
+                del edges[edge_id]
+        bindings = self._data["sensor_bindings"]
+        for sensor_id, binding in list(bindings.items()):
+            if binding["location_id"] == model.location_id:
+                del bindings[sensor_id]
+        remaining_media = {binding["media_path"] for binding in bindings.values()}
+        forgotten_media = {
+            record["media_path"]
+            for record in self._data["evidence_records"].values()
+            if record["owner_node_id"] in removed and record.get("media_path")
+        } - remaining_media
+        for collection, is_stale in (
+            ("evidence_records", lambda record: record["owner_node_id"] in removed),
+            (
+                "observation_bundles",
+                lambda bundle: bool(forgotten_media & set(bundle.get("raw_refs", []))),
+            ),
+        ):
+            self._data[collection] = {
+                key: value for key, value in self._data[collection].items() if not is_stale(value)
+            }
+        del self._data["location_models"][model.location_id]
+        del self._data["label_nodes"][label.label_id]
+        self._save()
+        return snapshot
+
     def correct_location(
         self,
         observation: NormalizedObservation,
         new_label: str,
         matched_model: LocationModel | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Same place, better name: rename the guessed place and keep the observation.
+
+        For a guess that named the *wrong place*, use :meth:`reassign_observation`.
+        """
         if matched_model is None:
             raise KeyError("matched_model is required in Phase 4")
         current_model = matched_model
@@ -535,6 +737,22 @@ class MemoryStore:
         )
         self._save()
         return edge, True
+
+    def unlink_locations(self, first_name: str, second_name: str) -> int:
+        """Remove every relation between two places. Returns how many were removed."""
+        first, _ = self._require_named_location(first_name)
+        second, _ = self._require_named_location(second_name)
+        pair = {first.location_id, second.location_id}
+        doomed = [
+            edge.edge_id
+            for edge in self._iter_location_relation_edges()
+            if {edge.source_node_id, edge.target_node_id} == pair
+        ]
+        for edge_id in doomed:
+            del self._data["graph_edges"][edge_id]
+        if doomed:
+            self._save()
+        return len(doomed)
 
     def attach_concept(
         self,
@@ -826,24 +1044,75 @@ class MemoryStore:
         label: str,
     ) -> tuple[dict[str, Any] | None, dict[str, Any], bool]:
         """Bind a sensor observation via its bundle, persisting both the bundle and binding."""
-        self.store_bundle(bundle)
-        return self.bind_sensor_observation(sensor_observation, label)
+        with self.batch():
+            self.store_bundle(bundle)
+            return self.bind_sensor_observation(sensor_observation, label)
 
     # -- persistence internals -------------------------------------------
 
     def _load_or_initialize(self) -> dict[str, Any]:
-        if not self.path.exists():
-            payload = self._empty_payload()
-            self._write_payload(payload)
-            return payload
-
-        raw = self.path.read_text(encoding="utf-8")
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raw = ""
+        except (OSError, UnicodeDecodeError) as exc:
+            reason = getattr(exc, "strerror", None) or "it is not a text file"
+            raise MemoryFileError(self.path, f"cannot read the memory file: {reason}") from exc
         if not raw.strip():
             payload = self._empty_payload()
             self._write_payload(payload)
             return payload
 
-        payload = json.loads(raw)
+        try:
+            original = json.loads(raw)
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise MemoryFileError(
+                self.path, f"the memory file is damaged (line {exc.lineno}: {exc.msg})"
+            ) from exc
+        if not isinstance(payload, dict):
+            raise MemoryFileError(self.path, "the memory file is damaged (not a JSON object)")
+        try:
+            found_version = int(payload.get("schema_version", 1))
+            if found_version > SCHEMA_VERSION:
+                raise MemoryFileError(
+                    self.path,
+                    f"this memory was saved by a newer version of tot-agent "
+                    f"(format {found_version}; this version reads up to {SCHEMA_VERSION}). "
+                    "Update tot-agent to open it",
+                )
+            payload = self._migrate_payload(payload)
+            self._check_payload(payload)
+        except MemoryFileError:
+            raise
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise MemoryFileError(
+                self.path, f"the memory file is damaged ({type(exc).__name__}: {exc})"
+            ) from exc
+
+        if payload == original:
+            self._file_state = self._read_file_state()
+            return payload
+        if found_version < SCHEMA_VERSION:
+            self._backup_file()
+        self._write_payload(payload)
+        return payload
+
+    def _check_payload(self, payload: dict[str, Any]) -> None:
+        """Fail now, with the file untouched, rather than halfway through a session."""
+        self._data = payload
+        self._name_index()
+        self._concept_index()
+        for raw_model in payload["location_models"].values():
+            model = LocationModel.from_dict(raw_model)
+            if model.label_id not in payload["label_nodes"]:
+                raise ValueError(f"place {model.location_id} has no name")
+        for raw_edge in payload["graph_edges"].values():
+            GraphEdge.from_dict(raw_edge)
+        for raw_binding in payload["sensor_bindings"].values():
+            SensorBinding.from_dict(raw_binding)
+
+    def _migrate_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         payload.setdefault("schema_version", 1)
         payload.setdefault("confidence_policy", self._default_confidence_policy())
         payload.setdefault("created_at", utc_now_iso())
@@ -955,11 +1224,6 @@ class MemoryStore:
         payload.setdefault("observation_bundles", {})
         payload["confidence_policy"].setdefault("outlier_factor", DEFAULT_OUTLIER_FACTOR)
         payload["schema_version"] = version
-
-        self._data = payload
-        self._name_index()
-        self._concept_index()
-        self._write_payload(payload)
         return payload
 
     def _empty_payload(self) -> dict[str, Any]:
@@ -988,14 +1252,37 @@ class MemoryStore:
         }
 
     def _save(self) -> None:
+        if self._batch_depth:
+            self._batch_dirty = True
+            return
         self._data["updated_at"] = utc_now_iso()
         self._write_payload(self._data)
 
     def _write_payload(self, payload: dict[str, Any]) -> None:
-        temporary_path = self.path.with_suffix(self.path.suffix + ".tmp")
+        temporary_path = self.path.with_name(f".{self.path.name}.{uuid.uuid4().hex[:12]}.tmp")
         serialized = json.dumps(payload, indent=2, sort_keys=True)
-        temporary_path.write_text(f"{serialized}\n", encoding="utf-8")
-        temporary_path.replace(self.path)
+        try:
+            temporary_path.write_text(f"{serialized}\n", encoding="utf-8")
+            os.replace(temporary_path, self.path)
+        except OSError as exc:
+            # Force a reload before the next change, so memory never drifts from disk.
+            self._file_state = None
+            temporary_path.unlink(missing_ok=True)
+            raise MemoryFileError(
+                self.path, f"cannot save the memory file: {exc.strerror}"
+            ) from exc
+        self._file_state = self._read_file_state()
+
+    def _read_file_state(self) -> tuple[int, int, int] | None:
+        try:
+            stat = self.path.stat()
+        except OSError:
+            return None
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def _backup_file(self) -> None:
+        if self.path.exists():
+            shutil.copy2(self.path, _backup_path(self.path))
 
     # -- node internals --------------------------------------------------
 
@@ -1084,13 +1371,13 @@ class MemoryStore:
     def _name_index(self) -> dict[str, str]:
         index: dict[str, str] = {}
         for raw_label in self._data.get("label_nodes", {}).values():
-            label_node = LabelNode.from_dict(raw_label)
-            for name in label_node.all_names():
+            label_id = str(raw_label["label_id"])
+            for name in (raw_label["canonical_name"], *raw_label.get("aliases", [])):
                 key = label_lookup_key(name)
                 owner = index.get(key)
-                if owner is not None and owner != label_node.label_id:
+                if owner is not None and owner != label_id:
                     raise ValueError(f'duplicate active label name detected: "{name}"')
-                index[key] = label_node.label_id
+                index[key] = label_id
         return index
 
     def _concept_index(self) -> dict[str, str]:

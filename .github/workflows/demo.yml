@@ -1,0 +1,50 @@
+# Builds the browser demo and publishes it on GitHub Pages.
+name: Demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/location_agent/**"
+      - "scripts/build_demo.py"
+      - "pyproject.toml"
+      - ".github/workflows/demo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python scripts/build_demo.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/demo
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

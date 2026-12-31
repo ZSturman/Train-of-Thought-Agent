@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from location_agent.memory import MemoryStore
+from location_agent.models import TenantIdError
 
 _TENANT_RE = re.compile(r"^[a-zA-Z0-9_\-]{1,128}$")
 _FS_COLLECTION = "tenants"
@@ -68,9 +69,8 @@ class FirestoreStore(MemoryStore):
         _client: object | None = None,
     ) -> None:
         if not _TENANT_RE.match(tenant_id):
-            raise ValueError(
-                "tenant_id must be 1–128 characters matching [a-zA-Z0-9_-], "
-                f"got: {tenant_id!r}"
+            raise TenantIdError(
+                f"tenant_id must be 1-128 characters matching [a-zA-Z0-9_-], got: {tenant_id!r}"
             )
         self._tenant_id = tenant_id
 
@@ -83,7 +83,7 @@ class FirestoreStore(MemoryStore):
             self._db = _client
         else:
             try:
-                from google.cloud import firestore as _fs  # type: ignore[import-not-found]
+                from google.cloud import firestore as _fs
             except ImportError as exc:
                 raise ImportError(
                     "google-cloud-firestore is required for FirestoreStore. "
@@ -132,10 +132,16 @@ class FirestoreStore(MemoryStore):
         self._doc_ref.set(payload)
         super()._write_payload(payload)
 
+    def reload_if_changed(self) -> bool:
+        """Firestore is only read at start-up; there is no shared local file to watch."""
+        return False
+
+    def _backup_file(self) -> None:
+        """Hosted memory has no folder to keep a backup in."""
+
     def __del__(self) -> None:
         try:
             if hasattr(self, "_tmp_path"):
                 self._tmp_path.unlink(missing_ok=True)
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
-

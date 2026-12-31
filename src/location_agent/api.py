@@ -1,4 +1,4 @@
-"""HTTP API for the location-agent SDK (Release Phase R3).
+"""HTTP API for the location-agent SDK. Requires ``pip install 'tot-agent[api]'``.
 
 Run with::
 
@@ -13,7 +13,9 @@ TOT_STORAGE_BACKEND
 TOT_RUNTIME_DIR
     Path for local JSON storage. Defaults to ``./runtime``.
 TOT_TENANT_ID
-    Firestore tenant ID. Defaults to ``default``.
+    Default Firestore tenant ID. Overridden per-request by ``X-Tenant-ID`` header.
+    Defaults to ``default``. Anyone holding the API key can name any tenant, so
+    keep the key on a server that decides the tenant itself; never in a browser.
 TOT_GCP_PROJECT
     GCP project ID for Firestore (optional; falls back to Application Default
     Credentials).
@@ -26,13 +28,15 @@ import secrets
 import threading
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Security, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Security, status
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
+from location_agent import __version__
 from location_agent.agent import Agent
+from location_agent.logging import EventLogger
 from location_agent.memory import LabelConflictError
-from location_agent.models import LabelNameError
+from location_agent.models import LabelNameError, TenantIdError
 
 # ---------------------------------------------------------------------------
 # App
@@ -40,7 +44,7 @@ from location_agent.models import LabelNameError
 
 app = FastAPI(
     title="Train-of-Thought Agent",
-    version="0.7.0",
+    version=__version__,
     description=(
         "HTTP API for the Train-of-Thought Location Agent SDK. "
         "All endpoints require an ``X-API-Key`` header."
@@ -79,36 +83,57 @@ def _require_api_key(key: str = Security(_API_KEY_HEADER)) -> str:
 # Agent factory
 # ---------------------------------------------------------------------------
 
-_agent_singleton: Agent | None = None
+_local_agent_singleton: Agent | None = None
 _agent_lock: threading.Lock = threading.Lock()
 
-
-def _create_agent() -> Agent:
-    backend = os.environ.get("TOT_STORAGE_BACKEND", "local")
-    if backend == "firestore":
-        from location_agent._internal.firestore_store import (  # noqa: PLC0415
-            FirestoreStore,
-        )
-
-        tenant_id = os.environ.get("TOT_TENANT_ID", "default")
-        project_id = os.environ.get("TOT_GCP_PROJECT") or None
-        store = FirestoreStore(tenant_id=tenant_id, project_id=project_id)
-        return Agent(store=store)
-    runtime_dir = os.environ.get("TOT_RUNTIME_DIR", "./runtime")
-    return Agent(runtime_dir=runtime_dir)
+# Cache of per-tenant Firestore agents (tenant_id → Agent)
+_firestore_agents: dict[str, Agent] = {}
+_firestore_lock: threading.Lock = threading.Lock()
 
 
-def get_agent() -> Agent:
-    """Return the process-wide Agent singleton.
+def _make_firestore_agent(tenant_id: str) -> Agent:
+    from location_agent._internal.firestore_store import (
+        FirestoreStore,
+    )
 
-    Override via ``app.dependency_overrides[get_agent]`` in tests to inject a
-    fresh in-memory agent per test.
+    project_id = os.environ.get("TOT_GCP_PROJECT") or None
+    store = FirestoreStore(tenant_id=tenant_id, project_id=project_id)
+    # No local event log: it would mix every tenant's observations in one file.
+    return Agent(store=store, logger=EventLogger(None))
+
+
+def get_agent(
+    x_tenant_id: str | None = Header(default=None),
+) -> Agent:
+    """Return an Agent scoped to the request tenant.
+
+    - Firestore backend: one Agent per unique ``X-Tenant-ID`` header value.
+      Falls back to ``TOT_TENANT_ID`` env var when header is absent.
+    - Local backend: single process-wide singleton (tenant header ignored).
+
+    Override via ``app.dependency_overrides[get_agent]`` in tests.
     """
-    global _agent_singleton
+    backend = os.environ.get("TOT_STORAGE_BACKEND", "local")
+
+    if backend == "firestore":
+        tenant_id = x_tenant_id or os.environ.get("TOT_TENANT_ID", "default")
+        with _firestore_lock:
+            if tenant_id not in _firestore_agents:
+                try:
+                    _firestore_agents[tenant_id] = _make_firestore_agent(tenant_id)
+                except TenantIdError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                    ) from exc
+            return _firestore_agents[tenant_id]
+
+    # Local backend — singleton
+    global _local_agent_singleton
     with _agent_lock:
-        if _agent_singleton is None:
-            _agent_singleton = _create_agent()
-    return _agent_singleton
+        if _local_agent_singleton is None:
+            runtime_dir = os.environ.get("TOT_RUNTIME_DIR", "./runtime")
+            _local_agent_singleton = Agent(runtime_dir=runtime_dir)
+    return _local_agent_singleton
 
 
 # ---------------------------------------------------------------------------
@@ -134,6 +159,11 @@ class CorrectRequest(BaseModel):
     value: float = Field(..., ge=0.0, le=1.0)
     location_id: str = Field(..., min_length=1, max_length=128)
     new_label: str = Field(..., min_length=1, max_length=256)
+    same_place: bool = Field(
+        False,
+        description="False: the guess named the wrong place, so file the value under "
+        "new_label. True: right place, wrong name, so rename it.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -158,6 +188,7 @@ def learn(
     return {
         "location_id": result.location_id,
         "label": result.label,
+        "created": result.created,
         "snapshot": result.snapshot,
     }
 
@@ -174,6 +205,7 @@ def recognize(
         "label": result.label,
         "confidence": result.confidence,
         "location_id": result.location_id,
+        "context": list(result.context),
     }
 
 
@@ -196,7 +228,12 @@ def correct(
     _key: str = Security(_require_api_key),
 ) -> dict[str, Any]:
     try:
-        return agent.correct_scalar(request.value, request.location_id, request.new_label)
+        return agent.correct_scalar(
+            request.value,
+            request.location_id,
+            request.new_label,
+            same_place=request.same_place,
+        )
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except (LabelNameError, LabelConflictError) as exc:

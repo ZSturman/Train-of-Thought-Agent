@@ -16,11 +16,12 @@ from location_agent.models import (
 
 
 class EventLogger:
-    """Append-only JSONL logger for runtime events."""
+    """Append-only JSONL logger for runtime events. ``EventLogger(None)`` records nothing."""
 
-    def __init__(self, path: Path | str):
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+    def __init__(self, path: Path | str | None):
+        self.path = None if path is None else Path(path)
+        if self.path is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
 
     def log(
         self,
@@ -39,6 +40,9 @@ class EventLogger:
         new_record: LocationRecord | LocationModel | LabelNode | dict[str, Any] | None = None,
         notes: str | None = None,
     ) -> None:
+        if self.path is None:
+            return
+
         def _serialize(
             record: LocationRecord | LocationModel | LabelNode | dict[str, Any] | None,
         ) -> dict[str, Any] | None:
