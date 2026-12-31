@@ -99,6 +99,7 @@ class SessionControllerTests(unittest.TestCase):
                 "0",
                 "   ",
                 "hallway",
+                "rename",
                 "quit",
             ]
         )
@@ -138,20 +139,18 @@ class SessionControllerTests(unittest.TestCase):
         lab = next(model for model in reloaded.inspect_models() if model["canonical_name"] == "lab")
         self.assertEqual(1, lab["correct_count"])
 
-    def test_verbose_mode_shows_phase8_banner_and_summary(self) -> None:
-        _, output = self._run(["0.25", "kitchen", "quit"], quiet=False)
+    def test_verbose_mode_explains_itself_and_sums_up(self) -> None:
+        _, output = self._run(["help", "0.25", "kitchen", "quit"], quiet=False)
 
+        banner = output.lines[0]
+        self.assertIn("Train of Thought Agent", banner)
+        self.assertIn("type 0.25", banner)
+        self.assertLess(len(banner.splitlines()), 12, "the welcome must stay short")
         combined = "\n".join(output.lines)
-        self.assertIn("Tree-of-Thought Location Agent", combined)
-        self.assertIn("Phase 8", combined)
-        self.assertIn("rename", combined)
-        self.assertIn("alias", combined)
-        self.assertIn("contain", combined)
-        self.assertIn("overlap", combined)
-        self.assertIn("concept", combined)
-        self.assertIn("relate", combined)
-        self.assertIn("adapter", combined.lower())
-        self.assertIn("Session Summary", combined)
+        for command in ("inspect", "why", "rename", "alias", "forget", "contain", "overlap"):
+            self.assertIn(command, combined)
+        self.assertIn("1 reading, 1 new place", combined)
+        self.assertIn(str(self.memory_path), combined)
         self.assertIn("goodbye", output.lines)
 
     def test_noisy_match_guesses_with_reduced_confidence(self) -> None:
@@ -176,26 +175,21 @@ class SessionControllerTests(unittest.TestCase):
         self.assertIsNotNone(lobby)
 
     def test_uncertain_guess_rejected_then_new_label(self) -> None:
-        _, output = self._run(["0.25", "kitchen", "0.296", "no", "bathroom", "yes", "quit"])
+        _, output = self._run(["0.25", "kitchen", "0.296", "no", "bathroom", "new", "quit"])
 
-        combined = "\n".join(output.lines)
-        self.assertIn("uncertain", combined)
-        reloaded = MemoryStore(self.memory_path)
-        names = {model["canonical_name"] for model in reloaded.inspect_models()}
-        self.assertIn("bathroom", names)
+        self.assertIn("uncertain", "\n".join(output.lines))
+        names = {
+            model["canonical_name"] for model in MemoryStore(self.memory_path).inspect_models()
+        }
+        self.assertEqual({"kitchen", "bathroom"}, names)
 
-    def test_near_collision_guard_warns_user(self) -> None:
-        _, output = self._run(["0.25", "kitchen", "0.296", "no", "bathroom", "yes", "quit"])
+    def test_uncertain_guess_rejected_then_cancelled_changes_nothing(self) -> None:
+        _, output = self._run(["0.25", "kitchen", "0.296", "no", "bathroom", "cancel", "quit"])
 
-        self.assertIn("near:", "\n".join(output.lines))
-
-    def test_near_collision_guard_skip(self) -> None:
-        _, output = self._run(["0.25", "kitchen", "0.296", "no", "bathroom", "no", "quit"])
-
-        self.assertIn("skipped", "\n".join(output.lines))
-        reloaded = MemoryStore(self.memory_path)
-        names = {model["canonical_name"] for model in reloaded.inspect_models()}
-        self.assertNotIn("bathroom", names)
+        self.assertIn("cancelled", output.lines)
+        models = MemoryStore(self.memory_path).inspect_models()
+        self.assertEqual(["kitchen"], [model["canonical_name"] for model in models])
+        self.assertEqual(1, models[0]["observation_count"])
 
     def test_noisy_confirmation_merges_observation_into_model(self) -> None:
         self._run(["0.25", "kitchen", "0.253", "yes", "quit"])

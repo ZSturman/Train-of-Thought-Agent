@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from typing import Any
 
 from location_agent.logging import EventLogger
-from location_agent.memory import LabelConflictError, MemoryStore
+from location_agent.memory import LabelConflictError, LabelLookupError, MemoryStore
 from location_agent.models import (
     VALID_CONCEPT_KINDS,
     VALID_RELATION_RULES,
     ImageAdapter,
+    LocationModel,
     NormalizedObservation,
     ObservationError,
     SensorObservationError,
@@ -18,59 +20,57 @@ from location_agent.models import (
 InputFunc = Callable[[str], str]
 OutputFunc = Callable[[str], None]
 
-PHASE_NUMBER = 8
-PHASE_TITLE = "Modality-Neutral Observation Bundle"
+_QUIT_WORDS = frozenset({"quit", "exit"})
 
-_WELCOME_BANNER = f"""\
-========================================================
-  Tree-of-Thought Location Agent
-  Phase {PHASE_NUMBER}: {PHASE_TITLE}
-========================================================
+_WELCOME_BANNER = """\
+Train of Thought Agent
 
-This agent learns location models from grayscale observations
-and now keeps nested or overlapping location context active
-while labels, aliases, and sensor bindings remain inspectable.
+I learn to recognize places from one simple sense: how bright they are.
+You give me a brightness from 0 (pitch dark) to 1 (blinding), I guess where
+we are, and you tell me if I'm right. I remember everything you teach me.
 
-HOW IT WORKS
-  1. You enter a grayscale value (a decimal from 0.0 to 1.0).
-  2. If the agent recognizes it, it guesses the canonical label
-     and asks you to confirm.
-  3. Reusing an existing location label reinforces that same learned
-     location instead of forcing a different name.
-  4. Use 'contain' to teach enclosing context such as house -> bedroom,
-     and 'overlap' when two locations can co-occur.
-  5. When a location is recognized, the agent can surface more than one
-     active context at once, such as bedroom plus house.
-  6. Use 'concept' to create typed concept nodes, and 'relate' to link
-     concepts with typed relations (supports, composes, supports_hypothesis).
-  7. If a label needs refinement later, you can rename it while
-     preserving the old name as an alias.
-  8. You can add extra aliases for any learned location label.
-  9. Use 'sense /path/to/media' to test a file-backed sensor input.
-     Sensor input is now routed through modality-neutral ObservationBundle
-     normalization via an ImageAdapter.
- 10. Type 'inspect' to review learned labels, relations, and model stats.
- 11. Type 'concepts' to review concept nodes and their relations.
+Try it now: type 0.25 and press Return.
+Type 'help' for everything else, or 'quit' to leave."""
 
-Type 'quit' at any time to exit.
-Type 'inspect' to view learned location models.
-Type 'rename' to rename an existing label.
-Type 'alias' to add an alias to an existing label.
-Type 'contain' to teach an enclosing location relation.
-Type 'overlap' to teach an overlapping location relation.
-Type 'context' to show active context for a location.
-Type 'concept' to create a typed concept node.
-Type 'relate' to link two concepts with a typed relation.
-Type 'concepts' to inspect all concept nodes and relations.
-Type 'sense /path/to/file' to learn or recognize via adapter -> bundle -> learning.
-Type 'reset' to clear all learned memory.
---------------------------------------------------------"""
+_HELP_TEXT = """\
+Teach and test me
+  0.25              any number from 0 (dark) to 1 (bright): I guess, or ask
+  sense photo.jpg   show me a file; I recognize that exact file next time
+
+See what I remember
+  inspect           every place I know
+  why               explain my last guess ('why 0.3' explains any value)
+  context           which places are around a place
+
+Fix what I remember
+  rename            give a place a better name (the old one still works)
+  alias             give a place a second name
+  forget kitchen    forget one place
+  reset             forget everything (a dated backup is kept)
+
+Describe how places fit together
+  contain           a house contains a kitchen
+  overlap           two places that share space
+  unlink            undo a contain or overlap
+
+Experimental: named ideas that are not places
+  concept, relate, concepts
+
+At any question, type 'cancel' to go back. 'quit' always leaves."""
 
 _WELCOME_QUIET = "agent online"
 
 
+class _Cancelled(Exception):
+    """The user backed out of a question; nothing was changed."""
+
+
+class _QuitRequested(Exception):
+    """The user asked to leave from inside a question."""
+
+
 class SessionController:
-    """Interactive Phase 8 control loop with injectable I/O for testing."""
+    """Interactive terminal loop with injectable I/O for testing."""
 
     def __init__(
         self,
@@ -94,6 +94,7 @@ class SessionController:
         self._correct_guesses = 0
         self._wrong_guesses = 0
         self._observations_merged = 0
+        self._last_observation: NormalizedObservation | None = None
 
     # -- prompt / message strings (quiet vs verbose) -----------------
 
@@ -101,73 +102,73 @@ class SessionController:
     def _observation_prompt(self) -> str:
         if self.quiet:
             return "observation[0.0-1.0|quit]: "
-        return "\nEnter a grayscale observation (0.0 to 1.0), or 'quit' to exit: "
+        return "\nBrightness (0 to 1), or a command: "
 
     @property
     def _feedback_prompt(self) -> str:
         if self.quiet:
             return "correct?[1/0]: "
-        return "Is this correct? (yes/no): "
+        return "Is that right? (yes/no): "
 
     @property
     def _label_prompt(self) -> str:
         if self.quiet:
             return "label: "
-        return "What location does this represent? Enter a label: "
+        return "What is this place called? "
 
     @property
     def _rename_source_prompt(self) -> str:
         if self.quiet:
             return "rename from: "
-        return "Which existing canonical label or alias should I rename? "
+        return "Which place should I rename? "
 
     @property
     def _rename_target_prompt(self) -> str:
         if self.quiet:
             return "rename to: "
-        return "What should the new canonical label be? "
+        return "What should it be called instead? "
 
     @property
     def _alias_source_prompt(self) -> str:
         if self.quiet:
             return "alias for: "
-        return "Which existing canonical label or alias should receive a new alias? "
+        return "Which place needs a second name? "
 
     @property
     def _alias_target_prompt(self) -> str:
         if self.quiet:
             return "alias name: "
-        return "What alias should I add? "
+        return "What else is it called? "
 
     @property
     def _contain_parent_prompt(self) -> str:
         if self.quiet:
             return "contain parent: "
-        return "Which enclosing location should remain active? "
+        return "Which is the bigger place (for example, house)? "
 
     @property
     def _contain_child_prompt(self) -> str:
         if self.quiet:
             return "contain child: "
-        return "Which nested location sits inside it? "
+        return "Which place is inside it (for example, kitchen)? "
 
     @property
     def _overlap_first_prompt(self) -> str:
         if self.quiet:
             return "overlap first: "
-        return "Which location should be marked as overlapping? "
+        return "Which place overlaps another? "
 
     @property
     def _overlap_second_prompt(self) -> str:
         if self.quiet:
             return "overlap second: "
-        return "What other location overlaps with it? "
+        return "Which place does it overlap? "
 
     @property
     def _context_location_prompt(self) -> str:
         if self.quiet:
             return "context for: "
-        return "Which location's active context would you like to see? "
+        return "Which place? "
 
     @property
     def _concept_name_prompt(self) -> str:
@@ -206,126 +207,157 @@ class SessionController:
     def _sensor_path_prompt(self) -> str:
         if self.quiet:
             return "sensor path: "
-        return "Enter the path to the image, video, or other media file: "
+        return "Path to the file: "
 
     def _msg_guess(self, label: str, confidence: float) -> str:
         if self.quiet:
             return f"guess: {label} (confidence={confidence:.2f})"
         pct = confidence * 100
-        return f'I recognize this! My guess: "{label}" (confidence: {pct:.0f}%)'
+        return f"I think this is {label} ({pct:.0f}% sure)."
 
     def _msg_ask_unknown(self) -> str:
         if self.quiet:
             return "where am i"
-        return "This is a new observation — I haven't seen this value before."
+        return "I don't know this place yet."
 
     def _msg_uncertain_guess(self, label: str, confidence: float) -> str:
         if self.quiet:
             return f"uncertain: {label} (confidence={confidence:.2f})"
         pct = confidence * 100
-        return f'I\'m not very sure, but my best guess is: "{label}" (confidence: {pct:.0f}%)'
-
-    def _msg_near_collision(self, existing_label: str, existing_proto: float) -> str:
-        if self.quiet:
-            return f"near: {existing_label} @ {existing_proto:.6f}. new label?[yes/no]"
-        return (
-            f'This is very close to "{existing_label}" at {existing_proto:.6f}. '
-            "Learn as a new location anyway? (yes/no)"
-        )
-
-    def _msg_label_reuse_conflict(
-        self,
-        reused_label: str,
-        nearby_label: str,
-        nearby_proto: float,
-    ) -> str:
-        if self.quiet:
-            return f"reuse: {reused_label}. near {nearby_label} @ {nearby_proto:.6f}. keep reuse?[yes/no]"
-        return (
-            f'You entered "{reused_label}", but this observation is also very close to '
-            f'"{nearby_label}" at {nearby_proto:.6f}. Keep reinforcing "{reused_label}"? (yes/no)'
-        )
+        return f"I'm not sure, but it could be {label} ({pct:.0f}% sure)."
 
     def _msg_outlier_warning(self, label: str, prototype: float) -> str:
         if self.quiet:
             return f"outlier: far from {label} @ {prototype:.6f}. merge?[yes/no]"
         return (
-            f'This observation is unusually far from "{label}" '
-            f"(prototype {prototype:.6f}). Merge anyway? (yes/no)"
+            f"That is unusually far from {label} (about {prototype:.3g}). "
+            f"Remember it as {label} anyway?"
         )
 
     def _msg_ask_wrong(self) -> str:
         if self.quiet:
             return "where am i"
-        return "Got it — my guess was wrong. What is the correct location label?"
+        return "Thanks for telling me. Where are we, then?"
 
     def _msg_learned(self, obs_val: float, label: str) -> str:
         if self.quiet:
             return ""
-        return f'Learned! {obs_val:.6f} → "{label}"'
+        return f"Learned: {obs_val:g} is {label}. Try a nearby number to see me guess."
 
     def _msg_reused(self, obs_val: float, label: str) -> str:
         if self.quiet:
             return ""
-        return f'Reinforced existing location "{label}" with {obs_val:.6f}.'
+        return f"Got it: {obs_val:g} is {label} too."
 
     def _msg_correct_confirmed(self) -> str:
         if self.quiet:
             return ""
-        return "Great — my memory is reinforced."
+        return "Great, I'll remember that."
 
     def _msg_corrected(self, old_label: str, new_label: str) -> str:
         if self.quiet:
             return ""
-        return (
-            f'Updated! Corrected "{old_label}" → "{new_label}". '
-            "The old name still resolves as an alias."
+        return f"Renamed {old_label} to {new_label}. The old name still works."
+
+    def _msg_reassigned(
+        self, obs_val: float, wrong_label: str, right_label: str, *, still_known: bool
+    ) -> str:
+        if self.quiet:
+            return ""
+        rest = (
+            f"I still know {wrong_label}."
+            if still_known
+            else f"That was my only example of {wrong_label}; show it to me again some time."
         )
+        return f"Got it: {obs_val:g} is {right_label}, not {wrong_label}. {rest}"
+
+    def _new_or_rename_prompt(self, new_label: str, guessed_label: str) -> str:
+        if self.quiet:
+            return "new place or rename?[new/rename]: "
+        return f"Is {new_label} a new place, or a better name for {guessed_label}? (new/rename): "
+
+    def _msg_forget_confirm(self, label: str) -> str:
+        if self.quiet:
+            return f"forget {label}?[yes/no]: "
+        return f"Forget {label} and everything about it? (yes/no): "
+
+    def _msg_forgotten(self, label: str) -> str:
+        return f"forgot: {label}" if self.quiet else f"Done. I no longer know {label}."
+
+    def _msg_unlinked(self, first: str, second: str, removed: int) -> str:
+        if self.quiet:
+            return f"unlinked: {first} | {second} ({removed})"
+        if not removed:
+            return f"{first} and {second} were not connected."
+        return f"Done. {first} and {second} are no longer connected."
+
+    def _msg_cancelled(self) -> str:
+        return "cancelled" if self.quiet else "Cancelled. Nothing was changed."
+
+    def _msg_invalid_observation(self, raw: str, error: str) -> str:
+        if self.quiet:
+            return error
+        try:
+            number = float(raw)
+        except ValueError:
+            return (
+                "I need a number from 0 (dark) to 1 (bright), such as 0.25, or a command. "
+                "Type 'help' to see the commands."
+            )
+        hint = f" For {number:g}%, type {number / 100:g}." if 1 < number <= 100 else ""
+        return f"Brightness goes from 0 (dark) to 1 (bright), so {raw} is out of range.{hint}"
+
+    def _known_places_hint(self) -> str:
+        names = [str(model["canonical_name"]) for model in self.store.inspect_models()]
+        if not names:
+            return " I haven't learned any places yet; type a brightness such as 0.25 to start."
+        shown = ", ".join(names[:8]) + (", ..." if len(names) > 8 else "")
+        return f" I know: {shown}."
 
     def _msg_invalid_feedback(self) -> str:
         if self.quiet:
             return "invalid feedback: enter 1 or 0"
-        return "Please answer yes or no (y/n also accepted)."
+        return "Please answer yes or no, or type 'cancel'."
 
     def _msg_reset_confirm(self) -> str:
         if self.quiet:
             return "reset all memory?[yes/no]: "
-        return "Are you sure? This will delete all learned locations. (yes/no): "
+        return "Forget every place? A backup is kept. (yes/no): "
 
     def _msg_reset_done(self, count: int) -> str:
         if self.quiet:
             return f"reset: {count} models cleared"
-        return f"Memory reset — {count} location model(s) removed."
+        return f"Done. I forgot {_count(count, 'place')}."
 
     def _msg_reset_cancelled(self) -> str:
         if self.quiet:
             return "reset cancelled"
-        return "Reset cancelled — memory unchanged."
+        return "Nothing was changed."
 
     def _msg_label_not_found(self, name: str) -> str:
         if self.quiet:
             return f"label not found: {name}"
-        return f'I could not find a label or alias named "{name}".'
+        return f'I don\'t know a place called "{name}".{self._known_places_hint()}'
 
     def _msg_label_conflict(self, message: str) -> str:
         if self.quiet:
             return f"label conflict: {message}"
-        return f"{message}. Please choose a different name."
+        return f"{message[:1].upper()}{message[1:]}. Please choose a different name."
 
     def _msg_renamed(self, old_name: str, new_name: str) -> str:
         if self.quiet:
             return f"renamed: {old_name} -> {new_name}"
-        return f'Renamed "{old_name}" → "{new_name}". The old name remains as an alias.'
+        return f"Renamed {old_name} to {new_name}. The old name still works."
 
     def _msg_alias_added(self, alias: str, canonical_name: str) -> str:
         if self.quiet:
             return f"alias-added: {alias} -> {canonical_name}"
-        return f'Added alias "{alias}" for "{canonical_name}".'
+        return f"{canonical_name} is now also called {alias}."
 
     def _msg_no_change(self, label: str) -> str:
         if self.quiet:
             return f"unchanged: {label}"
-        return f'No change — "{label}" already resolves to the same label node.'
+        return f"No change: {label} already means that place."
 
     def _msg_relation_added(self, relation_kind: str, source: str, target: str) -> str:
         if self.quiet:
@@ -333,8 +365,8 @@ class SessionController:
                 return f"contains: {source} -> {target}"
             return f"overlaps: {source} <-> {target}"
         if relation_kind == "contains":
-            return f'Learned context: "{source}" contains "{target}".'
-        return f'Learned context: "{source}" overlaps "{target}".'
+            return f"Got it: {target} is inside {source}."
+        return f"Got it: {source} and {target} overlap."
 
     def _msg_relation_no_change(self, relation_kind: str, source: str, target: str) -> str:
         if self.quiet:
@@ -342,8 +374,8 @@ class SessionController:
                 return f"unchanged contains: {source} -> {target}"
             return f"unchanged overlaps: {source} <-> {target}"
         if relation_kind == "contains":
-            return f'No change — "{source}" already contains "{target}".'
-        return f'No change — "{source}" already overlaps "{target}".'
+            return f"No change: {target} was already inside {source}."
+        return f"No change: {source} and {target} already overlap."
 
     def _msg_relation_self(self, relation_kind: str, label: str) -> str:
         if self.quiet:
@@ -351,24 +383,24 @@ class SessionController:
                 return f"unchanged contains: {label} -> {label}"
             return f"unchanged overlaps: {label} <-> {label}"
         if relation_kind == "contains":
-            return f'No change — "{label}" cannot contain itself.'
-        return f'No change — "{label}" cannot overlap with itself.'
+            return f"No change: {label} cannot be inside itself."
+        return f"No change: {label} cannot overlap itself."
 
     def _msg_active_context(self, names: list[str]) -> str:
         joined = ", ".join(names)
         if self.quiet:
             return f"active-context: {joined}"
-        return f"Active context: {joined}."
+        return f"So we are in: {joined}."
 
     def _msg_cycle_rejected(self, detail: str) -> str:
         if self.quiet:
             return f"cycle rejected: {detail}"
-        return f"Rejected — {detail}."
+        return f"That can't be right: {detail}."
 
     def _msg_context_no_relations(self, name: str) -> str:
         if self.quiet:
             return f"active-context: {name}"
-        return f'Active context for "{name}": {name} (no enclosing or overlapping relations).'
+        return f"{name} is not inside or overlapping any place I know. Use 'contain' to add one."
 
     def _msg_concept_created(self, name: str, kind: str) -> str:
         if self.quiet:
@@ -413,47 +445,36 @@ class SessionController:
     def _msg_sensor_known(self, media_kind: str) -> str:
         if self.quiet:
             return f"sensor: recognized {media_kind}"
-        return f"I've seen this {media_kind} input before."
+        return f"I've seen this exact {media_kind} file before."
 
     def _msg_sensor_unknown(self, media_kind: str) -> str:
         if self.quiet:
             return f"sensor: new {media_kind}"
-        return f"This {media_kind} input is new — I don't know its location yet."
+        return f"This {media_kind} file is new to me."
 
     def _msg_sensor_learned(self, label: str, media_kind: str, created: bool) -> str:
         if self.quiet:
             return ""
         if created:
-            return f'Learned a new location "{label}" from this {media_kind} input.'
-        return f'Linked this {media_kind} input to the existing location "{label}".'
+            return f"Learned: this {media_kind} is {label}. I'll recognize this exact file, not other pictures."
+        return f"Got it: this {media_kind} is {label} too."
 
     def _format_inspect(self) -> str:
         models = self.store.inspect_models()
         if not models:
-            return "No location models learned yet." if not self.quiet else "empty"
+            if self.quiet:
+                return "empty"
+            return (
+                "I don't remember any places yet. Type a brightness such as 0.25 to teach me one."
+            )
 
         lines = []
         if not self.quiet:
-            lines.append("--- Learned Location Models ---")
+            lines.append(f"I remember {_count(len(models), 'place')}:")
             for model in models:
-                aliases = ", ".join(model["aliases"]) if model["aliases"] else "-"
-                rename_count = len(model["rename_history"])
-                prototype = "n/a" if model["prototype"] is None else f"{model['prototype']:.6f}"
-                active_context = self._format_name_list(model["active_context"])
-                contains = self._format_name_list(model["contains"])
-                contained_by = self._format_name_list(model["contained_by"])
-                overlaps = self._format_name_list(model["overlaps"])
-                lines.append(
-                    f"  {model['canonical_name']:20s}  [{model['label_id']}]  "
-                    f"aliases={aliases}  proto={prototype}  "
-                    f"spread={model['spread']:.6f}  obs={model['observation_count']}  "
-                    f"renames={rename_count}"
-                )
-                lines.append(
-                    f"    context={active_context}  contains={contains}  "
-                    f"within={contained_by}  overlaps={overlaps}"
-                )
-            lines.append("-------------------------------")
+                lines.append("")
+                lines.append(f"  {model['canonical_name']}")
+                lines.extend(f"    {fact}" for fact in _place_facts(model))
         else:
             for model in models:
                 aliases = ",".join(model["aliases"])
@@ -471,11 +492,7 @@ class SessionController:
         return "\n".join(lines)
 
     def _handle_reset(self) -> None:
-        try:
-            raw = self.input_func(self._msg_reset_confirm())
-        except EOFError:
-            return
-        if raw.strip().lower() in {"1", "yes", "y"}:
+        if self._prompt_yes_no(self._msg_reset_confirm()):
             count = self.store.reset_memory()
             self.output_func(self._msg_reset_done(count))
             self.event_logger.log(
@@ -487,13 +504,93 @@ class SessionController:
         else:
             self.output_func(self._msg_reset_cancelled())
 
-    def _handle_rename(self) -> None:
-        while True:
-            source = self._prompt_text(self._rename_source_prompt)
-            if self.store.lookup_by_label_name(source) is None:
-                self.output_func(self._msg_label_not_found(source))
+    def _handle_forget(self, name: str = "") -> None:
+        label = self._resolve_place(name, "forget: " if self.quiet else "Which place? ")
+        if not self._prompt_yes_no(self._msg_forget_confirm(label)):
+            self.output_func(self._msg_cancelled())
+            return
+        snapshot = self.store.forget_location(label)
+        self.output_func(self._msg_forgotten(label))
+        self.event_logger.log(
+            "memory_mutation",
+            session_id=self.session_id,
+            mutation_kind="location_forgotten",
+            old_record=snapshot,
+            notes="forget_command",
+        )
+
+    def _handle_unlink(self) -> None:
+        first = self._resolve_place("", "unlink first: " if self.quiet else "Which place? ")
+        second = self._resolve_place(
+            "", "unlink second: " if self.quiet else f"Disconnect {first} from which place? "
+        )
+        removed = self.store.unlink_locations(first, second)
+        self.output_func(self._msg_unlinked(first, second, removed))
+        if removed:
+            self.event_logger.log(
+                "memory_mutation",
+                session_id=self.session_id,
+                mutation_kind="location_relation_removed",
+                notes=f"unlink_command: {first} | {second}",
+            )
+
+    def _handle_why(self, raw_value: str = "") -> None:
+        observation = self._last_observation
+        if raw_value:
+            try:
+                observation = NormalizedObservation.parse(raw_value)
+            except ObservationError as exc:
+                self.output_func(self._msg_invalid_observation(raw_value, str(exc)))
+                return
+        if observation is None:
+            self.output_func(
+                "no observation yet"
+                if self.quiet
+                else "Give me a brightness first, or ask about one directly: why 0.25"
+            )
+            return
+        ranked = self.store.rank_candidates(observation)
+        if not ranked:
+            self.output_func(self._format_inspect())
+            return
+        tolerance = self.store.tolerance
+        if not self.quiet:
+            self.output_func(
+                f"For {observation.value:g} I compared every place I know. I only accept a "
+                f"match within {tolerance:g}; closer means more sure."
+            )
+        for candidate in ranked[:5]:
+            name = self.store.snapshot_location(candidate.model)["canonical_name"]
+            if self.quiet:
+                self.output_func(
+                    f"candidate: {name} distance={candidate.distance:.6f} "
+                    f"confidence={candidate.confidence:.2f}"
+                )
                 continue
-            break
+            verdict = (
+                f"{candidate.confidence * 100:.0f}% sure"
+                if candidate.confidence > 0
+                else "too far away"
+            )
+            self.output_func(
+                f"  {name}: {candidate.distance:.3g} away "
+                f"(closest example {candidate.nearest_example:g}), {verdict}"
+            )
+
+    def _resolve_place(self, name: str, prompt: str) -> str:
+        """The main name of a known place, asking again until one is given."""
+        while True:
+            candidate = name or self._prompt_text(prompt)
+            resolved = self.store.lookup_by_label_name(candidate)
+            if resolved is not None:
+                return resolved[1].canonical_name
+            self.output_func(self._msg_label_not_found(candidate))
+            if not self.store.inspect_models():
+                raise _Cancelled
+            name = ""
+
+    def _handle_rename(self) -> None:
+        source = self._resolve_place("", self._rename_source_prompt)
 
         while True:
             target = self._prompt_text(self._rename_target_prompt)
@@ -524,13 +621,7 @@ class SessionController:
         )
 
     def _handle_alias(self) -> None:
-        while True:
-            source = self._prompt_text(self._alias_source_prompt)
-            resolved = self.store.lookup_by_label_name(source)
-            if resolved is None:
-                self.output_func(self._msg_label_not_found(source))
-                continue
-            break
+        source = self._resolve_place("", self._alias_source_prompt)
 
         while True:
             alias = self._prompt_text(self._alias_target_prompt)
@@ -555,15 +646,12 @@ class SessionController:
             notes="alias_command",
         )
 
-    def _handle_context_query(self) -> None:
-        while True:
-            name = self._prompt_text(self._context_location_prompt)
-            resolved = self.store.lookup_by_label_name(name)
-            if resolved is None:
-                self.output_func(self._msg_label_not_found(name))
-                continue
-            break
-
+    def _handle_context_query(self, name: str = "") -> None:
+        resolved = self.store.lookup_by_label_name(
+            self._resolve_place(name, self._context_location_prompt)
+        )
+        if resolved is None:
+            raise LabelLookupError("place disappeared while it was being looked up")
         model, label = resolved
         names = self.store.active_context_names(model)
         if len(names) <= 1:
@@ -677,27 +765,9 @@ class SessionController:
         mutation_kind: str,
         notes: str,
     ) -> None:
-        while True:
-            source = self._prompt_text(source_prompt)
-            source_resolved = self.store.lookup_by_label_name(source)
-            if source_resolved is None:
-                self.output_func(self._msg_label_not_found(source))
-                continue
-            break
-
-        while True:
-            target = self._prompt_text(target_prompt)
-            target_resolved = self.store.lookup_by_label_name(target)
-            if target_resolved is None:
-                self.output_func(self._msg_label_not_found(target))
-                continue
-            break
-
-        source_model, source_label = source_resolved
-        target_model, target_label = target_resolved
-        source_name = source_label.canonical_name
-        target_name = target_label.canonical_name
-        if source_model.location_id == target_model.location_id:
+        source_name = self._resolve_place("", source_prompt)
+        target_name = self._resolve_place("", target_prompt)
+        if source_name == target_name:
             self.output_func(self._msg_relation_self(relation_kind, source_name))
             return
 
@@ -724,15 +794,7 @@ class SessionController:
         )
 
     def _prompt_sensor_path(self) -> str:
-        while True:
-            try:
-                raw = self.input_func(self._sensor_path_prompt)
-            except EOFError as exc:
-                raise EOFError("sensor path input closed") from exc
-            stripped = raw.strip()
-            if stripped:
-                return stripped
-            self.output_func("sensor path cannot be empty")
+        return self._prompt_text(self._sensor_path_prompt, empty="sensor path cannot be empty")
 
     def _handle_sensor_input(self, inline_path: str | None = None) -> None:
         raw_path = inline_path.strip() if inline_path else ""
@@ -886,111 +948,86 @@ class SessionController:
     # -- main loop ---------------------------------------------------
 
     def run(self) -> None:
-        if self.quiet:
-            self.output_func(_WELCOME_QUIET)
-        else:
-            self.output_func(_WELCOME_BANNER)
+        """Talk until the user leaves. Every question can be cancelled or quit."""
+        self.output_func(_WELCOME_QUIET if self.quiet else _WELCOME_BANNER)
+        if not self.quiet:
+            known = len(self.store.inspect_models())
+            self.output_func(
+                f"\nMemory: {self.store.path} ({_count(known, 'place') if known else 'empty'})"
+            )
         self.event_logger.log("session_start", session_id=self.session_id, notes="agent_online")
         while True:
             try:
                 raw = self.input_func(self._observation_prompt)
-            except EOFError:
-                self._close_session("eof")
-                return
-            stripped = raw.strip()
-            lowered = stripped.lower()
-            command, _, remainder = stripped.partition(" ")
-            if lowered == "quit":
+                self.store.reload_if_changed()
+                self._handle_line(raw)
+            except _Cancelled:
+                self.output_func(self._msg_cancelled())
+            except _QuitRequested:
                 self._close_session("user_quit")
                 return
-            if lowered == "inspect":
-                self.output_func(self._format_inspect())
-                continue
-            if lowered == "reset":
-                self._handle_reset()
-                continue
-            if lowered == "rename":
-                try:
-                    self._handle_rename()
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            if lowered == "alias":
-                try:
-                    self._handle_alias()
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            if lowered == "contain":
-                try:
-                    self._handle_location_relation(
-                        relation_kind="contains",
-                        source_prompt=self._contain_parent_prompt,
-                        target_prompt=self._contain_child_prompt,
-                        mutation_kind="location_containment_added",
-                        notes="contain_command",
-                    )
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            if lowered == "overlap":
-                try:
-                    self._handle_location_relation(
-                        relation_kind="overlaps",
-                        source_prompt=self._overlap_first_prompt,
-                        target_prompt=self._overlap_second_prompt,
-                        mutation_kind="location_overlap_added",
-                        notes="overlap_command",
-                    )
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            if lowered == "context":
-                try:
-                    self._handle_context_query()
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            if lowered == "concept":
-                try:
-                    self._handle_concept_create()
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            if lowered == "relate":
-                try:
-                    self._handle_relate()
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            if lowered == "concepts":
-                self.output_func(self._format_concepts_inspect())
-                continue
-            if command.lower() == "sense":
-                try:
-                    self._handle_sensor_input(remainder)
-                except EOFError:
-                    self._close_session("eof")
-                    return
-                continue
-            try:
-                observation = NormalizedObservation.parse(raw)
-            except ObservationError as exc:
-                self.output_func(str(exc))
-                continue
-            self._observations_this_session += 1
-            try:
-                self._handle_observation(observation)
             except EOFError:
                 self._close_session("eof")
                 return
+            except KeyboardInterrupt:
+                self.output_func("")
+                self._close_session("interrupted")
+                return
+
+    def _handle_line(self, raw: str) -> None:
+        stripped = raw.strip()
+        word, _, remainder = stripped.partition(" ")
+        word, remainder = word.lower(), remainder.strip()
+        if word in _QUIT_WORDS and not remainder:
+            raise _QuitRequested
+        with_argument: dict[str, Callable[[str], None]] = {
+            "sense": self._handle_sensor_input,
+            "forget": self._handle_forget,
+            "why": self._handle_why,
+            "context": self._handle_context_query,
+        }
+        if word in with_argument:
+            with_argument[word](remainder)
+            return
+        plain: dict[str, Callable[[], None]] = {
+            "help": lambda: self.output_func(_HELP_TEXT),
+            "?": lambda: self.output_func(_HELP_TEXT),
+            "inspect": lambda: self.output_func(self._format_inspect()),
+            "reset": self._handle_reset,
+            "rename": self._handle_rename,
+            "alias": self._handle_alias,
+            "contain": lambda: self._handle_location_relation(
+                relation_kind="contains",
+                source_prompt=self._contain_parent_prompt,
+                target_prompt=self._contain_child_prompt,
+                mutation_kind="location_containment_added",
+                notes="contain_command",
+            ),
+            "overlap": lambda: self._handle_location_relation(
+                relation_kind="overlaps",
+                source_prompt=self._overlap_first_prompt,
+                target_prompt=self._overlap_second_prompt,
+                mutation_kind="location_overlap_added",
+                notes="overlap_command",
+            ),
+            "unlink": self._handle_unlink,
+            "concept": self._handle_concept_create,
+            "relate": self._handle_relate,
+            "concepts": lambda: self.output_func(self._format_concepts_inspect()),
+        }
+        if word in plain and not remainder:
+            plain[word]()
+            return
+        if not stripped and not self.quiet:
+            return
+        try:
+            observation = NormalizedObservation.parse(raw)
+        except ObservationError as exc:
+            self.output_func(self._msg_invalid_observation(stripped, str(exc)))
+            return
+        self._observations_this_session += 1
+        self._last_observation = observation
+        self._handle_observation(observation)
 
     def _handle_observation(self, observation: NormalizedObservation) -> None:
         self.event_logger.log("observation", session_id=self.session_id, observation=observation)
@@ -1054,39 +1091,7 @@ class SessionController:
                 return
 
             self.output_func(self._msg_ask_wrong())
-            while True:
-                corrected_label = self._prompt_label()
-                try:
-                    old_snapshot, new_snapshot = self.store.correct_location(
-                        observation,
-                        corrected_label,
-                        matched_model=model,
-                    )
-                except LabelConflictError as exc:
-                    self.output_func(self._msg_label_conflict(str(exc)))
-                    continue
-                break
-
-            self._wrong_guesses += 1
-            msg = self._msg_corrected(
-                old_snapshot["canonical_name"],
-                new_snapshot["canonical_name"],
-            )
-            if msg:
-                self.output_func(msg)
-            self.event_logger.log(
-                "memory_mutation",
-                session_id=self.session_id,
-                observation=observation,
-                guessed_label=guessed_label,
-                confidence=confidence,
-                feedback=feedback,
-                mutation_kind="label_correction",
-                old_record=old_snapshot,
-                new_record=new_snapshot,
-                notes="wrong_guess_relabel",
-            )
-            self._emit_active_context(new_snapshot)
+            self._correct_wrong_guess(observation, model, guessed_label, confidence)
             return
 
         if model is not None and confidence > 0.0:
@@ -1135,18 +1140,8 @@ class SessionController:
                 self._emit_active_context(self.store.snapshot_location(new_model))
                 return
 
-            self.output_func(self._msg_ask_unknown())
-            label = self._prompt_label()
-            self.event_logger.log(
-                "feedback",
-                session_id=self.session_id,
-                observation=observation,
-                guessed_label=label,
-                confidence=confidence,
-                notes="user_supplied_label_after_uncertain_rejection",
-            )
-            self._wrong_guesses += 1
-            self._learn_with_collision_check(observation, label, confidence)
+            self.output_func(self._msg_ask_wrong())
+            self._correct_wrong_guess(observation, model, guessed_label, confidence)
             return
 
         self.event_logger.log(
@@ -1157,7 +1152,7 @@ class SessionController:
             notes="ask_for_location_label",
         )
         self.output_func(self._msg_ask_unknown())
-        label = self._prompt_label()
+        label = self._prompt_place_name(observation)
         self.event_logger.log(
             "feedback",
             session_id=self.session_id,
@@ -1166,131 +1161,136 @@ class SessionController:
             confidence=confidence,
             notes="user_supplied_label",
         )
-        self._learn_with_collision_check(observation, label, confidence)
+        self._learn_named_place(observation, label, confidence)
 
-    def _learn_with_collision_check(
+    def _correct_wrong_guess(
         self,
         observation: NormalizedObservation,
-        label: str,
+        guessed_model: LocationModel,
+        guessed_label: str,
         confidence: float,
     ) -> None:
+        """File the observation where the user says it belongs.
+
+        A known name means that place. A new name is either a new place or a
+        better name for the guessed one, and only the user can say which.
+        """
+        old_snapshot = self.store.snapshot_location(guessed_model)
+        name = self._prompt_place_name(observation)
+        rename = self.store.lookup_by_label_name(name) is None and (
+            self._prompt_choice(self._new_or_rename_prompt(name, guessed_label), ("new", "rename"))
+            == "rename"
+        )
+        if rename:
+            _, new_snapshot = self.store.correct_location(
+                observation, name, matched_model=guessed_model
+            )
+            message = self._msg_corrected(guessed_label, new_snapshot["canonical_name"])
+        else:
+            new_snapshot, created = self.store.reassign_observation(
+                observation, name, guessed_model
+            )
+            if created:
+                self._locations_learned += 1
+            guessed_now = self.store.snapshot_location(guessed_model.location_id)
+            message = self._msg_reassigned(
+                observation.value,
+                guessed_label,
+                new_snapshot["canonical_name"],
+                still_known=guessed_now["span_min"] is not None,
+            )
+        self._wrong_guesses += 1
+        if message:
+            self.output_func(message)
+        self.event_logger.log(
+            "memory_mutation",
+            session_id=self.session_id,
+            observation=observation,
+            guessed_label=guessed_label,
+            confidence=confidence,
+            feedback=0,
+            mutation_kind="label_correction" if rename else "observation_reassigned",
+            old_record=old_snapshot,
+            new_record=new_snapshot,
+            notes="wrong_guess_relabel" if rename else "wrong_guess_reassigned",
+        )
+        self._emit_active_context(new_snapshot)
+
+    def _prompt_place_name(self, observation: NormalizedObservation) -> str:
+        """Ask what a place is called; double-check a known place that seems too far away."""
         while True:
-            normalized_label = normalize_label_name(label)
-            resolved = self.store.lookup_by_label_name(normalized_label)
-            if resolved is not None:
-                existing_model, _ = resolved
-                collision = self.store.find_near_collision(
-                    observation,
-                    exclude_location_id=existing_model.location_id,
-                )
-                if collision is not None and collision.prototype is not None:
-                    collision_snapshot = self.store.snapshot_location(collision)
-                    self.output_func(
-                        self._msg_label_reuse_conflict(
-                            normalized_label,
-                            collision_snapshot["canonical_name"],
-                            collision.prototype,
-                        )
-                    )
-                    if self._prompt_feedback() != 1:
-                        label = self._prompt_label()
-                        continue
+            name = normalize_label_name(self._prompt_label())
+            resolved = self.store.lookup_by_label_name(name)
+            if resolved is None or not self.store.is_outlier(resolved[0], observation.value):
+                return name
+            known_as = resolved[1].canonical_name
+            self.output_func(self._msg_outlier_warning(known_as, resolved[0].prototype or 0.0))
+            if self._prompt_feedback() == 1:
+                return name
 
-                if self.store.is_outlier(existing_model, observation.value):
-                    prototype = (
-                        existing_model.prototype if existing_model.prototype is not None else 0.0
-                    )
-                    self.output_func(self._msg_outlier_warning(normalized_label, prototype))
-                    if self._prompt_feedback() != 1:
-                        label = self._prompt_label()
-                        continue
-
-                old_model, new_model = self.store.reinforce_named_location(
-                    observation,
-                    normalized_label,
-                )
-                self._observations_merged += 1
-                msg = self._msg_reused(observation.value, normalized_label)
-                if msg:
-                    self.output_func(msg)
-                self.event_logger.log(
-                    "memory_mutation",
-                    session_id=self.session_id,
-                    observation=observation,
-                    guessed_label=normalized_label,
-                    confidence=confidence,
-                    mutation_kind="merge_observation",
-                    old_record=self.store.snapshot_location(old_model),
-                    new_record=self.store.snapshot_location(new_model),
-                    notes="existing_label_reused",
-                )
-                self._emit_active_context(self.store.snapshot_location(new_model))
-                return
-
-            collision = self.store.find_near_collision(observation)
-            if collision is not None:
-                collision_snapshot = self.store.snapshot_location(collision)
-                collision_proto = collision.prototype if collision.prototype is not None else 0.0
-                self.output_func(
-                    self._msg_near_collision(
-                        collision_snapshot["canonical_name"],
-                        collision_proto,
-                    )
-                )
-                proceed = self._prompt_feedback()
-                if proceed != 1:
-                    self.output_func(
-                        "Skipped — observation not learned." if not self.quiet else "skipped"
-                    )
-                    return
-
-            try:
-                _legacy_old, new_model = self.store.learn_location(observation, normalized_label)
-            except LabelConflictError as exc:
-                self.output_func(self._msg_label_conflict(str(exc)))
-                label = self._prompt_label()
-                continue
-            break
-
-        self._locations_learned += 1
-        msg = self._msg_learned(observation.value, normalized_label)
-        if msg:
-            self.output_func(msg)
+    def _learn_named_place(
+        self, observation: NormalizedObservation, name: str, confidence: float
+    ) -> None:
+        if self.store.lookup_by_label_name(name) is None:
+            _, model = self.store.learn_location(observation, name)
+            old_snapshot = None
+            snapshot = self.store.snapshot_location(model)
+            self._locations_learned += 1
+            message = self._msg_learned(observation.value, snapshot["canonical_name"])
+        else:
+            old_snapshot = self.store.snapshot_location(name)
+            _, model = self.store.reinforce_named_location(observation, name)
+            snapshot = self.store.snapshot_location(model)
+            self._observations_merged += 1
+            message = self._msg_reused(observation.value, snapshot["canonical_name"])
+        if message:
+            self.output_func(message)
         self.event_logger.log(
             "memory_mutation",
             session_id=self.session_id,
             observation=observation,
             confidence=confidence,
-            mutation_kind="model_created",
-            old_record=None,
-            new_record=self.store.snapshot_location(new_model),
-            notes="new_location_learned",
+            mutation_kind="model_created" if old_snapshot is None else "merge_observation",
+            old_record=old_snapshot,
+            new_record=snapshot,
+            notes="new_location_learned" if old_snapshot is None else "existing_label_reused",
         )
-        self._emit_active_context(self.store.snapshot_location(new_model))
+        self._emit_active_context(snapshot)
 
-    def _prompt_feedback(self) -> int:
+    def _ask(self, prompt: str) -> str:
+        answer = self.input_func(prompt).strip()
+        if answer.lower() in _QUIT_WORDS:
+            raise _QuitRequested
+        if answer.lower() == "cancel":
+            raise _Cancelled
+        return answer
+
+    def _prompt_yes_no(self, prompt: str) -> bool:
         while True:
-            try:
-                raw = self.input_func(self._feedback_prompt)
-            except EOFError as exc:
-                raise EOFError("feedback input closed") from exc
-            stripped = raw.strip().lower()
-            if stripped in {"1", "yes", "y"}:
-                return 1
-            if stripped in {"0", "no", "n"}:
-                return 0
+            answer = self._ask(prompt).lower()
+            if answer in {"1", "yes", "y"}:
+                return True
+            if answer in {"0", "no", "n"}:
+                return False
             self.output_func(self._msg_invalid_feedback())
 
-    def _prompt_text(self, prompt: str) -> str:
+    def _prompt_feedback(self) -> int:
+        return int(self._prompt_yes_no(self._feedback_prompt))
+
+    def _prompt_choice(self, prompt: str, choices: tuple[str, ...]) -> str:
         while True:
-            try:
-                raw = self.input_func(prompt)
-            except EOFError as exc:
-                raise EOFError("text input closed") from exc
-            stripped = raw.strip()
-            if stripped:
-                return stripped
-            self.output_func("label cannot be empty")
+            answer = self._ask(prompt).lower()
+            matches = [choice for choice in choices if answer and choice.startswith(answer)]
+            if len(matches) == 1:
+                return matches[0]
+            self.output_func(f"Please type {' or '.join(choices)}, or 'cancel'.")
+
+    def _prompt_text(self, prompt: str, *, empty: str = "label cannot be empty") -> str:
+        while True:
+            answer = self._ask(prompt)
+            if answer:
+                return answer
+            self.output_func(empty if self.quiet else "Please type something, or 'cancel'.")
 
     def _prompt_label(self) -> str:
         return self._prompt_text(self._label_prompt)
@@ -1304,18 +1304,45 @@ class SessionController:
             return
         self.output_func(self._msg_active_context(names))
 
-    def _format_name_list(self, names: list[str]) -> str:
-        return ", ".join(names) if names else "-"
-
     def _close_session(self, note: str) -> None:
         self.event_logger.log("session_end", session_id=self.session_id, notes=note)
         if not self.quiet:
-            self.output_func("")
-            self.output_func("--- Session Summary ---")
-            self.output_func(f"  Observations entered : {self._observations_this_session}")
-            self.output_func(f"  New locations learned : {self._locations_learned}")
-            self.output_func(f"  Observations merged  : {self._observations_merged}")
-            self.output_func(f"  Correct guesses      : {self._correct_guesses}")
-            self.output_func(f"  Wrong guesses        : {self._wrong_guesses}")
-            self.output_func("-----------------------")
+            self.output_func(
+                f"\nThis session: {_count(self._observations_this_session, 'reading')}, "
+                f"{_count(self._locations_learned, 'new place')}, "
+                f"{_count(self._correct_guesses, 'right guess', 'right guesses')}, "
+                f"{_count(self._wrong_guesses, 'wrong guess', 'wrong guesses')}."
+            )
+            self.output_func(f"Everything I know is saved in {self.store.path}")
         self.output_func("goodbye")
+
+
+def _count(number: int, singular: str, plural: str | None = None) -> str:
+    return f"{number} {singular if number == 1 else plural or singular + 's'}"
+
+
+def _place_facts(model: dict[str, Any]) -> list[str]:
+    """What is known about one place, in words."""
+    facts = []
+    if model["observation_count"]:
+        low, high = model["span_min"], model["span_max"]
+        brightness = f"{low:g}" if low == high else f"{low:g} to {high:g}"
+        facts.append(
+            f"brightness {brightness} (from {_count(model['observation_count'], 'example')})"
+        )
+    if model["sensor_binding_count"]:
+        facts.append(f"recognized from {_count(model['sensor_binding_count'], 'file')}")
+    if model["guess_count"]:
+        facts.append(
+            f"I guessed it {_count(model['guess_count'], 'time')} "
+            f"and was right {_count(model['correct_count'], 'time')}"
+        )
+    for key, words in (
+        ("aliases", "also called"),
+        ("contained_by", "inside"),
+        ("contains", "contains"),
+        ("overlaps", "overlaps"),
+    ):
+        if model[key]:
+            facts.append(f"{words} {', '.join(model[key])}")
+    return facts
