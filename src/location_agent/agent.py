@@ -506,10 +506,7 @@ class Agent:
     def _sensor_observation_from_bundle(
         adapter: SensorAdapter, bundle: ObservationBundle
     ) -> SensorObservation | None:
-        helper = getattr(adapter, "sensor_observation_from_bundle", None)
-        if helper is None:
-            return None
-        result = helper(bundle)
+        result = adapter.sensor_observation_from_bundle(bundle)
         return result if isinstance(result, SensorObservation) else None
 
 

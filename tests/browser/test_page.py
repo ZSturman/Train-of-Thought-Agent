@@ -199,6 +199,46 @@ def test_photo_becomes_a_brightness(open_page: OpenPage) -> None:
     expect(page.locator("#photo-hint")).to_contain_text("could not be read as a picture")
 
 
+def test_touch_does_not_open_a_keyboard_over_the_question(
+    open_page: OpenPage, browser: Browser
+) -> None:
+    page = open_page(viewport={"width": 390, "height": 664}, has_touch=True)
+    if not page.evaluate("matchMedia('(pointer: coarse)').matches"):
+        pytest.skip("this browser does not imitate a touch screen")
+    page.locator("#samples").get_by_role("button", name="hallway", exact=True).tap()
+    expect(reply(page)).to_contain_text("What is this place called?")
+    expect(page.locator("#place-name")).not_to_be_focused()
+    expect(page.get_by_role("button", name="Teach it")).to_be_in_viewport()
+
+    slider = page.locator("#brightness")
+    slider.scroll_into_view_if_needed()
+    box = slider.bounding_box()
+    assert box is not None
+
+    def at(share: float) -> dict[str, float]:
+        x = box["x"] + 14 + share * (box["width"] - 28)
+        return {"x": x, "y": box["y"] + box["height"] / 2}
+
+    page.touchscreen.tap(**at(0.8))
+    expect(slider).to_have_value("0.8")
+    if browser.browser_type.name == "chromium":  # the only one that can send a real drag
+        touch = page.context.new_cdp_session(page)
+        for kind, points in (
+            ("touchStart", [at(0.1)]),
+            ("touchMove", [at(0.3)]),
+            ("touchMove", [at(0.5)]),
+            ("touchEnd", []),
+        ):
+            touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        expect(slider).to_have_value("0.5")
+
+    teach(page, "kitchen")
+    page.locator(".place-name", has_text="kitchen").tap()
+    press(page, "Rename")
+    dialog = page.get_by_role("dialog").bounding_box()
+    assert dialog is not None and dialog["y"] + dialog["height"] < 664 / 2  # above the keyboard
+
+
 def test_works_with_the_keyboard_alone(open_page: OpenPage) -> None:
     page = open_page()
     page.locator("#brightness").focus()

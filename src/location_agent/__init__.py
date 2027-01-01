@@ -30,6 +30,7 @@ from location_agent.models import (
     ObservationError,
     RegionDescriptor,
     SensorAdapter,
+    SensorObservation,
     SensorObservationError,
 )
 from location_agent.plugins import load_adapters
@@ -57,6 +58,7 @@ __all__ = [
     "RecognitionResult",
     "RegionDescriptor",
     "SensorAdapter",
+    "SensorObservation",
     "SensorObservationError",
     "SessionController",
     "__version__",

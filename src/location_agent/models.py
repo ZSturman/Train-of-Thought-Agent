@@ -355,6 +355,25 @@ class SensorAdapter(abc.ABC):
         Raises ``SensorObservationError`` on invalid input.
         """
 
+    def sensor_observation_from_bundle(self, bundle: ObservationBundle) -> SensorObservation | None:
+        """How the agent knows this input again: by an equal ``fingerprint``.
+
+        The default uses the first entry of ``raw_refs``, so `observe` should put
+        something there that depends only on the content, such as a hash. Override
+        this to choose the fingerprint yourself. ``None`` means the input cannot be
+        remembered.
+        """
+        if not bundle.raw_refs:
+            return None
+        ref = bundle.raw_refs[0]
+        return SensorObservation(
+            raw_path=ref,
+            resolved_path=ref,
+            fingerprint=f"{self.modality}:{ref}",
+            media_kind=self.modality,
+            file_size=0,
+        )
+
 
 class ImageAdapter(SensorAdapter):
     """Wraps the Phase 7 ``SensorObservation`` fingerprint flow into ObservationBundle shape.

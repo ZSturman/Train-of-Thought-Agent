@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from location_agent import SensorAdapter, load_adapters
+from location_agent import Agent, SensorAdapter, SensorObservationError, load_adapters
 from location_agent.models import ObservationBundle
 
 
@@ -41,6 +45,39 @@ def _fake_entry_point(name: str, target: type) -> Any:
     ep.name = name
     ep.load = mock.Mock(return_value=target)
     return ep
+
+
+class DocumentedContractTests(unittest.TestCase):
+    """The example adapter implements exactly what docs/plugins.md asks for."""
+
+    def setUp(self) -> None:
+        folder = Path(__file__).resolve().parents[1] / "examples" / "example-adapter"
+        sys.path.insert(0, str(folder))
+        self.addCleanup(sys.path.remove, str(folder))
+        from example_adapter import EchoAdapter
+
+        memory = tempfile.TemporaryDirectory()
+        self.addCleanup(memory.cleanup)
+        self.memory = Path(memory.name)
+        self.adapters = {"echo": EchoAdapter()}
+
+    def test_example_adapter_can_be_taught_corrected_and_reopened(self) -> None:
+        agent = Agent(self.memory, adapters=self.adapters)
+        seen = agent.sense("the bell", "echo")
+        self.assertFalse(seen.is_known)
+        assert seen.bundle is not None
+        agent.learn_sensor(seen.bundle, "library", "echo")
+        self.assertEqual("library", agent.sense("the bell", "echo").label)
+        self.assertFalse(agent.sense("another bell", "echo").is_known)
+        agent.learn_sensor(seen.bundle, "school", "echo")
+        again = Agent(self.memory, adapters=self.adapters)
+        self.assertEqual("school", again.sense("the bell", "echo").label)
+
+    def test_a_bundle_without_references_cannot_be_remembered(self) -> None:
+        adapter = self.adapters["echo"]
+        bundle = replace(adapter.observe("the bell"), raw_refs=())
+        with self.assertRaises(SensorObservationError):
+            Agent(self.memory, adapters=self.adapters).learn_sensor(bundle, "library", "echo")
 
 
 class PluginDiscoveryTests(unittest.TestCase):

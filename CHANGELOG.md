@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- On phones and tablets, showing the page a new place opened the keyboard on top of the question. The field now waits for a tap.
+- On an iPhone, Safari's bars above the keyboard covered the buttons for renaming a place. The dialog now opens at the top of the screen.
+- On iPhone and iPad, the brightness slider follows a finger that starts anywhere on it, not only on its handle.
+- Sensor adapters written as `docs/plugins.md` describes could not be taught: `learn_sensor()` always failed. Inputs are now remembered by the first entry of `raw_refs`, and `SensorObservation` is public for adapters that choose their own fingerprint.
+- Two more kinds of damaged memory file (extremely deep nesting, an infinite version number) crashed the program and `--reset`. They are now explained like the others.
+
 ## 0.8.0 (2026-12-31)
 
 A release for people who have never seen the project: something to look at, plain words, and corrections that work.

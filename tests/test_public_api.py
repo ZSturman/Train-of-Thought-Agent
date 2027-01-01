@@ -24,6 +24,7 @@ EXPECTED_PUBLIC_NAMES = {
     "RecognitionResult",
     "RegionDescriptor",
     "SensorAdapter",
+    "SensorObservation",
     "SensorObservationError",
     "SessionController",
     "__version__",
