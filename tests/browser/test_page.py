@@ -232,6 +232,12 @@ def test_touch_does_not_open_a_keyboard_over_the_question(
             touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
         expect(slider).to_have_value("0.5")
 
+    teach(page, "kitchen")
+    page.locator(".place-name", has_text="kitchen").tap()
+    press(page, "Rename")
+    dialog = page.get_by_role("dialog").bounding_box()
+    assert dialog is not None and dialog["y"] + dialog["height"] < 664 / 2  # above the keyboard
+
 
 def test_works_with_the_keyboard_alone(open_page: OpenPage) -> None:
     page = open_page()

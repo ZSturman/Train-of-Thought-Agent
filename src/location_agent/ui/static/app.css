@@ -131,6 +131,8 @@ dialog::backdrop { background: rgb(5 7 12 / .55); }
 dialog form { display: grid; gap: .75rem; }
 dialog h2 { font: 600 1.375rem/1.25 var(--speech); overflow-wrap: anywhere; }
 #dialog-field { display: grid; gap: .25rem; }
+/* On an iPhone, Safari's bars float above the keyboard and would cover the buttons of a centered dialog. */
+@media (pointer: coarse) { dialog { margin-top: 1rem; } }
 
 @media (max-width: 46rem) {
   .stage, .columns { grid-template-columns: minmax(0, 1fr); }
