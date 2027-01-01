@@ -28,3 +28,11 @@ from location_agent import Agent
 agent = Agent()
 print(agent.adapters)  # {'image': ..., 'echo': <example_adapter.EchoAdapter>}
 ```
+
+It can be taught like the built-in image adapter:
+
+```python
+seen = agent.sense("the bell of the library", "echo")
+agent.learn_sensor(seen.bundle, "library", "echo")
+print(agent.sense("the bell of the library", "echo").label)  # library
+```

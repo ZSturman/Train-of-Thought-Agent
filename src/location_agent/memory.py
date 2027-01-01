@@ -1070,6 +1070,10 @@ class MemoryStore:
             raise MemoryFileError(
                 self.path, f"the memory file is damaged (line {exc.lineno}: {exc.msg})"
             ) from exc
+        except RecursionError as exc:
+            raise MemoryFileError(
+                self.path, "the memory file is damaged (nested too deeply)"
+            ) from exc
         if not isinstance(payload, dict):
             raise MemoryFileError(self.path, "the memory file is damaged (not a JSON object)")
         try:
@@ -1085,7 +1089,7 @@ class MemoryStore:
             self._check_payload(payload)
         except MemoryFileError:
             raise
-        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
             raise MemoryFileError(
                 self.path, f"the memory file is damaged ({type(exc).__name__}: {exc})"
             ) from exc

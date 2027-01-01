@@ -39,6 +39,8 @@ class MemoryFileTests(unittest.TestCase):
             "[]",
             '"text"',
             '{"schema_version": "seven"}',
+            '{"schema_version": 1e999}',
+            "[" * 200_000,
             '{"schema_version": 7, "location_models": []}',
             json.dumps(nameless),
             json.dumps(half_place),

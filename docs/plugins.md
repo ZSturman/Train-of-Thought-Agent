@@ -33,6 +33,8 @@ class AudioAdapter(SensorAdapter):
     def observe(self, raw_input: str) -> ObservationBundle: ...
 ```
 
+**Being recognized again.** `Agent.learn_sensor()` remembers an input by a fingerprint, and `Agent.sense()` recognizes an input whose fingerprint is exactly the same. By default the fingerprint is the first entry of the bundle's `raw_refs`, so put something there that depends only on the content, such as a hash. To choose it yourself, override `sensor_observation_from_bundle()` and return a `SensorObservation`. Similar but different inputs are not recognized; an adapter that wants that has to give them the same fingerprint.
+
 `load_adapters()` (called automatically by `Agent`) will:
 
 1. Enumerate all entry points under `tot.adapters`.

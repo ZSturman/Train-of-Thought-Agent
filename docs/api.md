@@ -95,6 +95,7 @@ from location_agent import (
     LocalJSONStore,
     EventLogger,
     SensorAdapter,
+    SensorObservation,
     ImageAdapter,
     ObservationBundle,
     RegionDescriptor,

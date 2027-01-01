@@ -53,7 +53,7 @@ The `tot` command uses the first of these that applies:
 3. a `runtime` folder in the current folder, if it already contains a memory (older versions put it there)
 4. `.tot-agent` in your home folder
 
-The folder holds two files. `location_memory.json` is what the agent knows. `agent_events.jsonl` is a diary with one line for everything that happened. Both can contain place names and file paths, so treat them as private. Deleting the folder makes the agent start over.
+The folder holds two files. `location_memory.json` is what the agent knows. `agent_events.jsonl` is a diary with one line for everything that happened. Both can contain place names and file paths, so treat them as private. Forgetting a place removes it from the first file; the diary still mentions it. Deleting the folder makes the agent start over.
 
 In Python, `Agent()` uses `./runtime`; give `Agent(runtime_dir="…")` to choose.
 

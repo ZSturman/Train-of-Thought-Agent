@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,21 +50,27 @@ class CliTests(unittest.TestCase):
         self.assertEqual(1, len(list(self.memory.glob("location_memory.backup-*.json"))))
 
     def test_damaged_memory_is_explained_and_recoverable(self) -> None:
+        for content in ("{oops", '{"schema_version": 1e999}', "[" * 200_000):
+            with self.subTest(content=content[:30]):
+                self._check_damaged_memory(content)
+
+    def _check_damaged_memory(self, content: str) -> None:
+        shutil.rmtree(self.memory, ignore_errors=True)
         self.memory.mkdir()
         damaged = self.memory / MEMORY_FILE
-        damaged.write_text("{oops", encoding="utf-8")
+        damaged.write_text(content, encoding="utf-8")
 
         code, _, err = self.run_main(typed="quit\n")
         self.assertEqual(1, code)
         self.assertIn("damaged", err)
         self.assertIn("--reset", err)
-        self.assertEqual("{oops", damaged.read_text(encoding="utf-8"))
+        self.assertEqual(content, damaged.read_text(encoding="utf-8"))
 
         code, out, _ = self.run_main("--reset")
         self.assertEqual(0, code)
         (backup,) = self.memory.glob("location_memory.backup-*.json")
         self.assertIn(str(backup), out)
-        self.assertEqual("{oops", backup.read_text(encoding="utf-8"))
+        self.assertEqual(content, backup.read_text(encoding="utf-8"))
         self.assertEqual(0, self.run_main(typed="quit\n")[0])
 
     def test_ui_command_passes_its_options(self) -> None:

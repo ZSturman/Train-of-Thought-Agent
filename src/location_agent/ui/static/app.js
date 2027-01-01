@@ -133,7 +133,40 @@ async function usePhoto(file) {
   }
 }
 
+// Safari on iPhone and iPad moves a slider only when the finger lands on its handle.
+// Here a finger can start anywhere on it; an upward or downward swipe still scrolls.
+function dragAnywhere(slider) {
+  let start = null;
+  const follow = (event) => {
+    const box = slider.getBoundingClientRect();
+    const handle = 14; // half of its width, see app.css
+    const share = (event.clientX - box.left - handle) / (box.width - 2 * handle);
+    const before = slider.value;
+    slider.value = Math.min(1, Math.max(0, share));
+    if (slider.value !== before) slider.oninput();
+  };
+  slider.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" || !event.isPrimary || slider.disabled) return;
+    start = { x: event.clientX, moving: false };
+    slider.setPointerCapture(event.pointerId);
+  });
+  slider.addEventListener("pointermove", (event) => {
+    if (!start || !event.isPrimary) return;
+    start.moving ||= Math.abs(event.clientX - start.x) > 4;
+    if (start.moving) follow(event);
+  });
+  slider.addEventListener("pointerup", (event) => {
+    if (start && event.isPrimary) follow(event);
+    start = null;
+  });
+  slider.addEventListener("pointercancel", () => { start = null; });
+}
+
 // -- the conversation ----------------------------------------------------
+
+// On a phone or tablet, focusing a field opens a keyboard that covers the question itself.
+const typesWithKeys = () => window.matchMedia("(pointer: fine)").matches;
+const focusOn = (node) => { if (typesWithKeys()) node.focus({ preventScroll: true }); };
 
 // `says` may mix plain text with named() places.
 function reply(says, ...rest) {
@@ -225,7 +258,7 @@ function askName(value, reason) {
     );
   });
   reply("I don't know this place yet.", small(memory.places.length ? reason : ""), form);
-  input.focus({ preventScroll: true });
+  focusOn(input);
 }
 
 function askCorrection(value, guess) {
@@ -235,7 +268,7 @@ function askCorrection(value, guess) {
     else askNewOrRename(value, guess, name);
   });
   reply("Thanks for telling me.", form);
-  input.focus({ preventScroll: true });
+  focusOn(input);
 }
 
 function askNewOrRename(value, guess, name) {
@@ -381,6 +414,7 @@ function openDialog({ title, text, label, value = "", ok, action }) {
 
 $("dialog-cancel").onclick = () => $("dialog").close();
 $("brightness").oninput = () => { suggestion = ""; clearPhoto(); drawBrightness(); };
+dragAnywhere($("brightness"));
 $("ask").onclick = ask;
 $("photo-file").onchange = (event) => usePhoto(event.target.files[0]);
 $("reset").onclick = () => openDialog({
