@@ -158,6 +158,7 @@ def test_organize_download_and_forget(open_page: OpenPage) -> None:
     page = open_page()
     teach(page, "kitchen")
     teach(page, "garden")
+    expect(page.locator("#places option")).to_have_count(2)
     page.locator(".place-name", has_text="kitchen").click()
 
     press(page, "Rename")
@@ -233,6 +234,7 @@ def test_touch_does_not_open_a_keyboard_over_the_question(
         expect(slider).to_have_value("0.5")
 
     teach(page, "kitchen")
+    expect(page.locator("#places option")).to_have_count(0)
     page.locator(".place-name", has_text="kitchen").tap()
     press(page, "Rename")
     dialog = page.get_by_role("dialog").bounding_box()

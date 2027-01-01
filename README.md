@@ -27,6 +27,7 @@ There is no neural network and no connection to an AI service. The same lessons 
 
 - It does not understand pictures. A photo becomes one number, its average brightness. In the terminal, `sense photo.jpg` recognizes only that exact file.
 - It can't tell apart two places that are equally bright.
+- The page is tested in Chrome, Firefox and Safari on a computer, and by touch on an iPhone and an iPad. It has not been tested on an Android device.
 - It is an early research project, not a navigation or security product. The names and formats may still change before version 1.0.
 
 ## Run it on your computer

@@ -1,5 +1,24 @@
 # Validation
 
+## Release 0.8.1 - 2027-01-01
+
+### Passed
+
+- Unit and integration tests on macOS with Python 3.10 to 3.14: 292 passed. 3 were skipped, because they need a browser or the Firestore emulator. The same suite runs on Linux, macOS and Windows in CI.
+- The page in Chromium, Firefox and WebKit, as `tot ui` and as the public demo: 66 checks. The new ones fail without the fixes.
+- **The page on a physical iPhone 16 Pro Max (iOS 27.3.1, Safari), by touch.** Teach, guess, confirm and correct; the slider from any starting point; rename, group and forget with the on-screen keyboard; turning the phone sideways; closing and reopening Safari; downloading the memory; photos from the camera and in HEIC format; a damaged picture. Before the fixes, three of these failed in 0.8.0.
+- **The same on a physical iPad Pro 12.9-inch, 5th generation (iPadOS 27.3.1, Safari)** with a keyboard attached. It showed one more defect, fixed here: the first tap after typing a known name did nothing, four times out of four. After the fix it worked four times out of four. That last fix was tested on the iPad and in the three desktop engines, not again on the iPhone.
+- Eleven kinds of damaged memory file. Seven are explained and left untouched, and an empty file counts as no memory. Three that take a person editing the file by hand are still accepted: a number outside 0 to 1, "NaN", and text in place of a setting. With the first two, that place never matches; the third gives a raw error at the first question.
+- A memory created with the published 0.7.0 or 0.8.0 opens with nothing lost.
+
+### Not tested
+
+- Android phones and tablets
+- The on-screen keyboard of an iPad
+- Observing people who are new to the project, and real screen readers
+- The live Firestore service, or any hosted deployment of the web service
+- Real light sensors
+
 ## Release 0.8.0 - 2026-12-31
 
 ### Passed
