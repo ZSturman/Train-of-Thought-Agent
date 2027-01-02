@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import uuid
@@ -1105,12 +1106,26 @@ class MemoryStore:
     def _check_payload(self, payload: dict[str, Any]) -> None:
         """Fail now, with the file untouched, rather than halfway through a session."""
         self._data = payload
+        for key in ("guess_threshold", "tolerance", "outlier_factor"):
+            try:
+                value = float(payload["confidence_policy"][key])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"confidence setting {key} must be a finite number") from exc
+            if not math.isfinite(value):
+                raise ValueError(f"confidence setting {key} must be a finite number")
         self._name_index()
         self._concept_index()
         for raw_model in payload["location_models"].values():
             model = LocationModel.from_dict(raw_model)
             if model.label_id not in payload["label_nodes"]:
                 raise ValueError(f"place {model.location_id} has no name")
+            values = model.observation_values
+            if model.prototype is not None:
+                values += (model.prototype,)
+            if any(not 0.0 <= value <= 1.0 for value in values):
+                raise ValueError(f"place {model.location_id} has brightness outside 0 to 1")
+            if not math.isfinite(model.spread):
+                raise ValueError(f"place {model.location_id} has a non-finite spread")
         for raw_edge in payload["graph_edges"].values():
             GraphEdge.from_dict(raw_edge)
         for raw_binding in payload["sensor_bindings"].values():

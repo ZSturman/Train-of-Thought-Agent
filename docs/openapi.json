@@ -3,7 +3,7 @@
   "info": {
     "title": "Train-of-Thought Agent",
     "description": "HTTP API for the Train-of-Thought Location Agent SDK. All endpoints require an ``X-API-Key`` header.",
-    "version": "0.8.0"
+    "version": "0.8.1"
   },
   "paths": {
     "/learn": {

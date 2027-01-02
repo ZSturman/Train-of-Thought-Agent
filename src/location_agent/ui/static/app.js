@@ -306,7 +306,9 @@ const run = (work) => work().catch(fail);
 // -- the memory ----------------------------------------------------------
 
 function drawMemory() {
-  $("places").replaceChildren(...memory.places.map((place) => el("option", { value: place.name })));
+  // Names to pick while typing. Not on a touch screen: on an iPad, Safari's list swallows the next tap.
+  const names = typesWithKeys() ? memory.places.map((place) => place.name) : [];
+  $("places").replaceChildren(...names.map((value) => el("option", { value })));
   $("reset").disabled = $("download").disabled = !memory.places.length;
   if (!memory.places.length) {
     $("memory").replaceChildren(el("p", { class: "empty" }, "Nothing yet. Every place you teach it will appear here, with each example you gave."));

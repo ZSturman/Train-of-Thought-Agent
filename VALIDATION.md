@@ -1,5 +1,24 @@
 # Validation
 
+## Release 0.8.1 - 2027-01-02
+
+### Passed
+
+- The initial release candidate passed 292 unit and integration tests on macOS with Python 3.10 to 3.14. The GitHub CI matrix also covers Linux and Windows.
+- The release candidate was checked in Chromium, Firefox and WebKit as `tot ui` and as the browser demo.
+- **The page on a physical iPhone 16 Pro Max (iOS 27.3.1, Safari), by touch.** Teach, guess, confirm and correct; the slider from any starting point; rename, group and forget with the on-screen keyboard; turning the phone sideways; closing and reopening Safari; downloading the memory; photos from the camera and in HEIC format; a damaged picture. Before the fixes, three of these failed in 0.8.0.
+- **The same on a physical iPad Pro 12.9-inch, 5th generation (iPadOS 27.3.1, Safari)** with a keyboard attached. It showed one more defect, fixed here: the first tap after typing a known name did nothing, four times out of four. After the fix it worked four times out of four. That last fix was tested on the iPad and in the three desktop engines, not again on the iPhone.
+- Damaged files with invalid brightness, infinite values or unreadable confidence settings are reported at startup. Regression tests check that the file stays byte-identical.
+- The built 0.8.1 wheel opened fixtures written by the published 0.7.0 and 0.8.0 wheels without rewriting them. Scalar and photo recognition worked, including aliases and parent context. Adding a place and reopening preserved the original location, label, relationship, sensor, observation bundle and evidence records.
+
+### Not tested
+
+- Android phones and tablets
+- The on-screen keyboard of an iPad
+- Observing people who are new to the project, and real screen readers
+- The live Firestore service, or any hosted deployment of the web service
+- Real light sensors
+
 ## Release 0.8.0 - 2026-12-31
 
 ### Passed

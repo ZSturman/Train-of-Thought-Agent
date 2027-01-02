@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sys
@@ -52,6 +53,36 @@ class MemoryFileTests(unittest.TestCase):
                 self.assertIn("damaged", str(caught.exception))
                 self.assertEqual(self.path, caught.exception.path)
                 self.assertEqual(content, self.path.read_text(encoding="utf-8"))
+
+    def test_invalid_numeric_memory_is_reported_without_rewriting(self) -> None:
+        self._teach()
+        good = json.loads(self.path.read_text(encoding="utf-8"))
+        for section, field, invalid, message in (
+            ("confidence_policy", "tolerance", "broken", "confidence setting tolerance"),
+            ("confidence_policy", "guess_threshold", "NaN", "confidence setting guess_threshold"),
+            (
+                "confidence_policy",
+                "outlier_factor",
+                "Infinity",
+                "confidence setting outlier_factor",
+            ),
+            ("location_models", "prototype", 1.5, "brightness outside 0 to 1"),
+            ("location_models", "observation_values", ["NaN"], "brightness outside 0 to 1"),
+            ("location_models", "spread", "Infinity", "non-finite spread"),
+        ):
+            with self.subTest(field=field):
+                damaged = copy.deepcopy(good)
+                target = damaged[section]
+                if section == "location_models":
+                    target = next(iter(target.values()))
+                target[field] = invalid
+                content = json.dumps(damaged).encode("utf-8")
+                self.path.write_bytes(content)
+
+                with self.assertRaisesRegex(MemoryFileError, message):
+                    MemoryStore(self.path)
+                self.assertEqual(content, self.path.read_bytes())
+                self.assertEqual([], self._backups())
 
     def test_binary_file_is_reported(self) -> None:
         self.path.write_bytes(b"\xff\xfe\x00\x9f")

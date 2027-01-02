@@ -1,14 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 (2027-01-02)
+
+Fixes for mobile browsers, sensor adapters, and damaged memory files. Memories from 0.7.0 and 0.8.0 carry over.
 
 ### Fixed
 
 - On phones and tablets, showing the page a new place opened the keyboard on top of the question. The field now waits for a tap.
 - On an iPhone, Safari's bars above the keyboard covered the buttons for renaming a place. The dialog now opens at the top of the screen.
+- On an iPad with a keyboard attached, the first tap after typing a known name did nothing, because Safari's list of suggestions swallowed it. Touch screens no longer get that list.
 - On iPhone and iPad, the brightness slider follows a finger that starts anywhere on it, not only on its handle.
 - Sensor adapters written as `docs/plugins.md` describes could not be taught: `learn_sensor()` always failed. Inputs are now remembered by the first entry of `raw_refs`, and `SensorObservation` is public for adapters that choose their own fingerprint.
-- Two more kinds of damaged memory file (extremely deep nesting, an infinite version number) crashed the program and `--reset`. They are now explained like the others.
+- Damaged memory with extreme nesting, an infinite version number, invalid brightness values, or invalid numeric settings is reported on startup. The original file is kept, including when you use `--reset` to start fresh.
+
+### Tested on
+
+- The page, by touch, on a physical iPhone 16 Pro Max (iOS 27.3.1) and iPad Pro 12.9-inch, 5th generation (iPadOS 27.3.1): teaching, correcting, renaming and grouping, the slider, photos from the camera and in HEIC format, closing and reopening Safari, and downloading the memory. The iPad had a keyboard attached. The suggestion-list fix was tested on the iPad only.
+- **Not on Android.** No device was available, so it may or may not work well there. If you try it, [tell me how it went](https://github.com/ZSturman/Train-of-Thought-Agent/issues).
 
 ## 0.8.0 (2026-12-31)
 
