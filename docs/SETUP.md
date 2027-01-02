@@ -31,6 +31,12 @@ It works on macOS, Windows and Linux with Python 3.10 or newer. uv downloads a s
 
 Useful options: `--memory FOLDER` keeps the memory somewhere else, `--port 9000` changes the address of `tot ui`, `--no-browser` stops it from opening a window, and `--quiet` gives short, stable prompts for scripts.
 
+### Restore a browser memory
+
+In the development build of the browser demo, **Download** saves a copy of your memory as a JSON file. To use a copy, choose **Restore memory**, select the file, and confirm **Restore**. This replaces the memory in that browser. Download the current memory first if you want to keep it.
+
+The file stays on your device. Restore accepts memory exports in the current format up to 5 MiB, including exports from `tot ui`. If the file is damaged, uses a different format, or exceeds the browser's available storage, the current memory stays in place.
+
 ### In the conversation
 
 | Type | To |

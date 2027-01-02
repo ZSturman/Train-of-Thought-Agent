@@ -15,7 +15,12 @@ from location_agent import __version__
 from location_agent.agent import Agent
 from location_agent.logging import EventLogger
 from location_agent.memory import MemoryFileError
-from location_agent.models import NormalizedObservation
+from location_agent.models import (
+    SCHEMA_VERSION,
+    EvidenceRecord,
+    NormalizedObservation,
+    ObservationBundle,
+)
 
 MAX_NAME_LENGTH = 80
 
@@ -84,6 +89,56 @@ def open_browser_agent(folder: str, saved_memory: str | None) -> tuple[Agent, bo
         except MemoryFileError:
             path.unlink()
     return Agent(runtime_dir=folder, logger=EventLogger(None)), not saved_memory
+
+
+def prepare_browser_import(folder: str, contents: str) -> tuple[Agent | None, str]:
+    """Read an exported memory in a staging folder. Return its view or an error."""
+    try:
+        payload = json.loads(contents)
+        json.dumps(payload, allow_nan=False)
+    except (ValueError, RecursionError):
+        return None, "This file is not readable JSON. Choose a downloaded memory file."
+    if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int:
+        return None, "This is not a Train of Thought Agent memory file."
+    if payload["schema_version"] > SCHEMA_VERSION:
+        return None, "This memory was saved by a newer version of Train of Thought Agent."
+    if payload["schema_version"] < SCHEMA_VERSION:
+        return None, "Open this older memory with tot ui and download it again before restoring it."
+    sections = (
+        "confidence_policy",
+        "location_models",
+        "label_nodes",
+        "concept_nodes",
+        "graph_edges",
+        "sensor_bindings",
+        "evidence_records",
+        "observation_bundles",
+    )
+    if any(not isinstance(payload.get(section), dict) for section in sections):
+        return None, "This memory file is missing data or is damaged."
+
+    path = Path(folder) / "location_memory.json"
+    try:
+        # These records are read later, when a place or its sensor evidence is used.
+        for record in payload["evidence_records"].values():
+            EvidenceRecord.from_dict(record)
+        for bundle in payload["observation_bundles"].values():
+            ObservationBundle.from_dict(bundle)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding="utf-8")
+        agent = Agent(runtime_dir=folder, logger=EventLogger(None))
+        view = json.dumps(describe_memory(agent), allow_nan=False)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        OverflowError,
+        RecursionError,
+    ):
+        return None, "This memory file is damaged and could not be restored."
+    return agent, view
 
 
 def _text(payload: dict[str, Any], key: str) -> str:
