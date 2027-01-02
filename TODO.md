@@ -8,7 +8,6 @@ Version 0.8.0 covered the first part: the visual version, the tour, plain wordin
 
 - [ ] Watch at least three people who have never seen the project use it, and fix what confuses them. All testing so far was done by its developers and by automated tests.
 - [ ] Try the page with a real screen reader (VoiceOver and NVDA). So far only automated rules (axe) and keyboard tests have run.
-- [ ] Upload a saved memory into the browser demo. Download already works.
 
 ## Next on the research track: Phase 9, region descriptors and primitive features
 

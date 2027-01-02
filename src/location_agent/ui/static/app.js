@@ -9,6 +9,7 @@ const SAMPLES = [
   { name: "garden", value: 0.9 },
 ];
 const VISIT_CHANGES = [0, 0.02, -0.02, 0.03, -0.01]; // the same every time, so results repeat
+const MAX_MEMORY_FILE_BYTES = 5 * 1024 * 1024;
 
 let engine;
 let memory = { places: [], tolerance: 0.05 };
@@ -306,6 +307,7 @@ const run = (work) => work().catch(fail);
 // -- the memory ----------------------------------------------------------
 
 function drawMemory() {
+  document.querySelectorAll(".tolerance").forEach((node) => { node.textContent = show(memory.tolerance); });
   // Names to pick while typing. Not on a touch screen: on an iPad, Safari's list swallows the next tap.
   const names = typesWithKeys() ? memory.places.map((place) => place.name) : [];
   $("places").replaceChildren(...names.map((value) => el("option", { value })));
@@ -390,7 +392,7 @@ function placeDetails(place) {
 
 // -- dialog --------------------------------------------------------------
 
-function openDialog({ title, text, label, value = "", ok, action }) {
+function openDialog({ title, text, label, value = "", ok, action, focusCancel = false }) {
   $("dialog-title").textContent = title;
   $("dialog-text").textContent = text;
   $("dialog-error").textContent = "";
@@ -409,7 +411,38 @@ function openDialog({ title, text, label, value = "", ok, action }) {
     }
   };
   $("dialog").showModal();
-  if (label) $("dialog-input").select();
+  if (focusCancel) $("dialog-cancel").focus();
+  else if (label) $("dialog-input").select();
+}
+
+async function restoreMemory(file) {
+  if (file.size > MAX_MEMORY_FILE_BYTES) {
+    throw new Error("This file is too large to restore here. Choose a memory file of 5 MB or less.");
+  }
+  const restore = $("restore");
+  let contents;
+  restore.disabled = true;
+  try {
+    contents = await file.text();
+  } finally {
+    restore.disabled = false;
+    restore.focus();
+  }
+  openDialog({
+    title: "Restore memory?",
+    text: memory.places.length
+      ? `Restore "${file.name}" and replace what this browser remembers? Cancel and download the current memory if you want to keep a copy.`
+      : `Restore "${file.name}" in this browser?`,
+    ok: "Restore",
+    focusCancel: true,
+    action: () => {
+      memory = engine.importMemory(contents);
+      openPlace = null;
+      suggestion = "";
+      drawMemory();
+      setStatus("Memory restored and saved in this browser.");
+    },
+  });
 }
 
 // -- start ---------------------------------------------------------------
@@ -419,6 +452,12 @@ $("brightness").oninput = () => { suggestion = ""; clearPhoto(); drawBrightness(
 dragAnywhere($("brightness"));
 $("ask").onclick = ask;
 $("photo-file").onchange = (event) => usePhoto(event.target.files[0]);
+$("restore").onclick = () => $("memory-file").click();
+$("memory-file").onchange = (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) run(() => restoreMemory(file));
+};
 $("reset").onclick = () => openDialog({
   title: "Forget everything?",
   text: engine.local ? "A dated backup is kept next to the memory file." : "This clears the memory saved in this browser. Download it first to keep a copy.",
@@ -438,7 +477,7 @@ $("download").onclick = async () => {
 drawSamples();
 drawBrightness();
 drawMemory();
-const controls = document.querySelectorAll(".stage button, .stage input");
+const controls = document.querySelectorAll(".stage button:not(#download, #reset), .stage input");
 controls.forEach((control) => { control.disabled = true; });
 try {
   setStatus("Starting the agent.");
@@ -448,7 +487,7 @@ try {
   $("version").textContent = memory.version;
   $("saved-in").textContent = engine.savedIn;
   $("install").hidden = engine.local;
-  document.querySelectorAll(".tolerance").forEach((node) => { node.textContent = show(memory.tolerance); });
+  $("restore").hidden = engine.local;
   controls.forEach((control) => { control.disabled = false; });
   welcome();
 } catch (error) {

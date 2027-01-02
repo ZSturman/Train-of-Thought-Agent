@@ -37,10 +37,13 @@ async function browserEngine(config, onProgress) {
   ]);
   python.unpackArchive(wheel, "wheel");
   const service = python.pyimport("location_agent.ui.service");
-  const folder = "/home/pyodide/tot";
-  const [agent, restored] = service.open_browser_agent(folder, storage("get") ?? undefined);
-  const readMemory = () =>
-    python.FS.readFile(`${folder}/location_memory.json`, { encoding: "utf8" });
+  // Prepare replacements in the inactive folder while the current agent stays usable.
+  const folders = ["/home/pyodide/tot", "/home/pyodide/tot-import"];
+  let active = 0;
+  const [initialAgent, restored] = service.open_browser_agent(folders[active], storage("get") ?? undefined);
+  let agent = initialAgent;
+  const readMemory = (slot = active) =>
+    python.FS.readFile(`${folders[slot]}/location_memory.json`, { encoding: "utf8" });
   let lastSaved = readMemory();
   let canSave = true;
   return {
@@ -58,6 +61,29 @@ async function browserEngine(config, onProgress) {
       return canSave ? reply : { ...reply, unsaved: true };
     },
     exportMemory: async () => readMemory(),
+    importMemory: (contents) => {
+      const next = 1 - active;
+      const [candidate, answer] = service.prepare_browser_import(folders[next], contents);
+      if (!candidate) throw new Error(answer);
+      let imported;
+      let view;
+      try {
+        view = JSON.parse(answer);
+        imported = readMemory(next);
+        if (!storage("set", imported)) {
+          throw new Error("This browser could not save the imported memory. Your current memory is unchanged.");
+        }
+      } catch (error) {
+        candidate.destroy();
+        throw error;
+      }
+      agent.destroy();
+      agent = candidate;
+      active = next;
+      lastSaved = imported;
+      canSave = true;
+      return view;
+    },
   };
 }
 

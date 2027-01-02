@@ -4,6 +4,8 @@ Teach a small agent to recognize places. It guesses, you correct it, and you can
 
 **[Try it in your browser](https://zsturman.github.io/Train-of-Thought-Agent/)**. There is nothing to install and no account, and what you teach it stays in your browser.
 
+Use **Download** in the browser demo to keep a copy of your memory. See the [memory guide](https://github.com/ZSturman/Train-of-Thought-Agent/blob/main/docs/SETUP.md#restore-a-browser-memory) for how to restore a copy in development builds.
+
 ![The agent guesses that a dim room is the hallway, says how sure it is and why, and shows its memory as a row of examples from dark to bright](https://raw.githubusercontent.com/ZSturman/Train-of-Thought-Agent/main/docs/images/page.png)
 
 ## What it does

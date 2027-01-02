@@ -12,7 +12,7 @@ from typing import Any
 
 from location_agent import Agent, __version__
 from location_agent.ui import server as ui_server
-from location_agent.ui.service import open_browser_agent, respond
+from location_agent.ui.service import open_browser_agent, prepare_browser_import, respond
 
 JSON_REQUEST = {"Content-Type": "application/json", "X-ToT-Request": "1"}
 
@@ -117,6 +117,32 @@ class ServiceTests(FolderCase):
             agent, restored = open_browser_agent(str(self.folder / name), text)
             self.assertEqual(usable, restored)
             self.assertEqual([], agent.inspect()["locations"])
+
+    def test_browser_import_prepares_a_separate_agent_and_checks_the_export(self) -> None:
+        self.ask("teach", value=0.2, name="kitchen")
+        self.ask("rename", place="kitchen", name="galley")
+        original = self.folder / "location_memory.json"
+        contents = original.read_text(encoding="utf-8")
+        staging = str(self.folder / "import")
+        candidate, response = prepare_browser_import(staging, contents)
+        assert candidate is not None
+        self.assertEqual("galley", candidate.recognize_scalar(0.2).label)
+        self.assertEqual(["kitchen"], json.loads(response)["places"][0]["aliases"])
+
+        payload = json.loads(contents)
+        for damaged, explanation in (
+            ("", "readable JSON"),
+            ("{}", "not a Train of Thought"),
+            ('{"schema_version": 99}', "newer version"),
+            (json.dumps(dict(payload, confidence_policy=[])), "missing data"),
+            (json.dumps(dict(payload, confidence_policy={"tolerance": "broken"})), "damaged"),
+            (json.dumps(dict(payload, evidence_records={"bad": {}})), "damaged"),
+        ):
+            with self.subTest(explanation=explanation):
+                candidate, response = prepare_browser_import(staging, damaged)
+                self.assertIsNone(candidate)
+                self.assertIn(explanation, response)
+                self.assertEqual(contents, original.read_text(encoding="utf-8"))
 
 
 class ServerTests(FolderCase):

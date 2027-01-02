@@ -190,6 +190,67 @@ def test_organize_download_and_forget(open_page: OpenPage) -> None:
     expect(page.locator("#memory")).to_contain_text("Nothing yet")
 
 
+def test_restore_downloaded_memory(open_page: OpenPage, address: str) -> None:
+    page = open_page()
+    restore = page.get_by_role("button", name="Restore memory", exact=True)
+    if address != DEMO:
+        expect(restore).to_have_count(0)
+        return
+
+    teach(page, "hallway")
+    with page.expect_download() as download:
+        press(page, "Download")
+    exported = Path(download.value.path()).read_bytes()
+    teach(page, "kitchen")
+    current = page.evaluate("localStorage.getItem('tot-agent-memory')")
+    dialog = page.get_by_role("dialog", name="Restore memory?")
+    requests: list[str] = []
+    page.on("request", lambda request: requests.append(request.url))
+
+    def choose(contents: bytes) -> None:
+        with page.expect_file_chooser() as chooser:
+            restore.click()
+        chooser.value.set_files(
+            {"name": "location_memory.json", "mimeType": "application/json", "buffer": contents}
+        )
+        expect(dialog).to_be_visible()
+
+    choose(exported)
+    expect(dialog).to_contain_text("replace what this browser remembers")
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    press(page, "Cancel")
+    expect(restore).to_be_focused()
+    expect(page.locator(".place-name")).to_have_count(2)
+
+    choose(b'{"not": "memory"}')
+    press(page, "Restore")
+    expect(dialog.get_by_role("alert")).to_contain_text("not a Train of Thought")
+    press(page, "Cancel")
+
+    page.evaluate("""() => {
+        window.originalSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => { throw new Error("storage disabled"); };
+    }""")
+    choose(exported)
+    press(page, "Restore")
+    expect(dialog.get_by_role("alert")).to_contain_text("could not save")
+    press(page, "Cancel")
+    expect(page.locator(".place-name")).to_have_count(2)
+    assert page.evaluate("localStorage.getItem('tot-agent-memory')") == current
+
+    page.evaluate("() => { Storage.prototype.setItem = window.originalSetItem; }")
+    choose(exported)
+    press(page, "Restore")
+    expect(dialog).to_be_hidden()
+    expect(page.locator(".place-name strong")).to_have_text(["hallway"])
+    assert page.evaluate("localStorage.getItem('tot-agent-memory')") == exported.decode("utf-8")
+    assert requests == []
+    page.reload()
+    expect(reply(page)).to_contain_text("I remember 1 place.", timeout=START_TIMEOUT)
+    visit(page, "hallway")
+    expect(reply(page)).to_contain_text("I think this is hallway.")
+
+
 def test_photo_becomes_a_brightness(open_page: OpenPage) -> None:
     page = open_page()
     photo = page.locator("#photo-file")

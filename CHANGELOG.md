@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The browser demo can restore a memory from a downloaded JSON file. It asks before replacing the current memory and keeps it if the file is invalid or saving fails.
+
 ## 0.8.1 (2027-01-02)
 
 Fixes for mobile browsers, sensor adapters, and damaged memory files. Memories from 0.7.0 and 0.8.0 carry over.

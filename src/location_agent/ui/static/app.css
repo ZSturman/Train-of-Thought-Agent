@@ -92,7 +92,7 @@ input[type=text] { background: var(--field); padding: .5rem .75rem; width: 100%;
 .memory { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; }
 #saved-in { overflow-wrap: anywhere; }
 .memory-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
-.memory-actions { display: flex; gap: .5rem; }
+.memory-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .empty { color: var(--muted); }
 .places { list-style: none; }
 .places li, .axis { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); column-gap: .25rem; align-items: center; }

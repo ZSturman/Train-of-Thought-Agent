@@ -70,6 +70,8 @@
         <h2 id="memory-title">What it remembers</h2>
         <div class="memory-actions">
           <button id="download" class="quiet" type="button">Download</button>
+          <button id="restore" class="quiet" type="button" hidden>Restore memory</button>
+          <input id="memory-file" type="file" accept=".json,application/json" hidden>
           <button id="reset" class="quiet" type="button">Forget everything</button>
         </div>
       </div>
@@ -107,7 +109,7 @@
   </section>
 </main>
 
-<dialog id="dialog" aria-labelledby="dialog-title">
+<dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-text">
   <form method="dialog" id="dialog-form">
     <h2 id="dialog-title"></h2>
     <p id="dialog-text"></p>
