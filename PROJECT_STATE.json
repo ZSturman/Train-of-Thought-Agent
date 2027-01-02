@@ -98,6 +98,6 @@
     "TestPyPI smoke test for tot-agent 0.7.0rc1 passed on 2026-05-03: pip install from TestPyPI succeeded in a clean venv; tot --help and __version__ == '0.7.0rc1' both confirmed. R3 (HTTP API & Hosted Storage) now active.",
     "Release Phase R3 was completed on 2026-05-04 with tot-agent 0.7.0 on PyPI: HTTP API, FirestoreStore, AsyncAgent.",
     "Release 0.8.0 (2026-12-31) completed R4 as a static page (tot ui, and an in-browser demo) instead of the planned Next.js and Firebase app, and changed corrections so they no longer rename the guessed place. See CHANGELOG.md and DECISIONS.md.",
-    "Release 0.8.1 (2027-01-01) fixed the page on iPhone and iPad after the first tests on physical devices, the sensor adapter contract, and two damaged-file crashes. Android is untested. See VALIDATION.md."
+    "Release 0.8.1 (2027-01-02) fixed the page on iPhone and iPad after the first tests on physical devices, the sensor adapter contract, and damaged-file handling. Android is untested. See VALIDATION.md."
   ]
 }

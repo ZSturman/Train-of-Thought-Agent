@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.8.1 (2027-01-01)
+## 0.8.1 (2027-01-02)
 
-Fixes for the page on phones, for writing sensor adapters, and for damaged memory files. Nothing else changes: memory from 0.8.0 works as it is, and so does code written for it.
+Fixes for mobile browsers, sensor adapters, and damaged memory files. Memories from 0.7.0 and 0.8.0 carry over.
 
 ### Fixed
 
@@ -11,7 +11,7 @@ Fixes for the page on phones, for writing sensor adapters, and for damaged memor
 - On an iPad with a keyboard attached, the first tap after typing a known name did nothing, because Safari's list of suggestions swallowed it. Touch screens no longer get that list.
 - On iPhone and iPad, the brightness slider follows a finger that starts anywhere on it, not only on its handle.
 - Sensor adapters written as `docs/plugins.md` describes could not be taught: `learn_sensor()` always failed. Inputs are now remembered by the first entry of `raw_refs`, and `SensorObservation` is public for adapters that choose their own fingerprint.
-- Two more kinds of damaged memory file (extremely deep nesting, an infinite version number) crashed the program and `--reset`. They are now explained like the others.
+- Damaged memory with extreme nesting, an infinite version number, invalid brightness values, or invalid numeric settings is reported on startup. The original file is kept, including when you use `--reset` to start fresh.
 
 ### Tested on
 
